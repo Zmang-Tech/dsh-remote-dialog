@@ -47,13 +47,20 @@ Author: [Zmang-Tech](https://github.com/Zmang-Tech) · License: Apache-2.0
 
 ## Install
 
+> **npm package name.** The name `dsh-remote-workspace` on npm is already owned
+> by an unrelated project (`graydovee`), so this release cannot be published
+> under that exact registry name. The published package is
+> **`dsh-remote-workspace-zmang`**; the source package, zip filename, GitHub
+> repository and requested plugin name remain `dsh-remote-workspace`. If the
+> exact npm name becomes available, publish this package under it unchanged.
+
 ### From npm
 
 ```bash
-dsh plugin install dsh-remote-workspace
+dsh plugin install dsh-remote-workspace-zmang
 ```
 
-or use **Plugins → Add plugin** and enter `dsh-remote-workspace`.
+or use **Plugins → Add plugin** and enter `dsh-remote-workspace-zmang`.
 
 ### From a local checkout
 
