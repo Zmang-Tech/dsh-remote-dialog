@@ -51,6 +51,7 @@
     "index.js",
     "client.js",
     "lib",
+    "images",
     "locale/*.json",
     "docs",
     "icon.svg",

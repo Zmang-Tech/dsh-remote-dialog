@@ -11,6 +11,34 @@ opened.
 
 Author: [Zmang-Tech](https://github.com/Zmang-Tech) · License: Apache-2.0
 
+## Screenshots
+
+### Add a remote workspace
+
+![Add remote workspace dialog](images/add-remote-workspace.png)
+
+The **Add workspace** action now offers **Remote workspace** and **Local
+workspace**. The remote form connects over SSH, records the host-key fingerprint,
+and lets you browse to the project directory. Previously saved remote
+workspaces are listed with **Use** and **Remove** actions. Removing a remote
+workspace deletes only the workspace registration; remote files and conversation
+logs are retained.
+
+### Remote workspaces in the picker
+
+![Workspace picker with a remote workspace](images/workspace-picker.png)
+
+The remote workspace appears in the workspace picker next to local projects.
+Starting a new Session there keeps the usual DSH conversation workflow, while
+the agent executes commands and file operations on the remote host.
+
+### Plugin detail
+
+![Remote workspace plugin detail page](images/plugin-detail.png)
+
+The plugin appears in **Plugins** with its title, version, description, icon and
+enable switch. The detail page is generated from the package documentation.
+
 ## Features
 
 - **Add remote workspace** in the workspace picker: choose **Remote workspace**,
@@ -52,10 +80,9 @@ Author: [Zmang-Tech](https://github.com/Zmang-Tech) · License: Apache-2.0
 > **npm package name.** The name `dsh-remote-workspace` on npm is already owned
 > by an unrelated project (`graydovee`), so this release cannot be published
 > under that exact registry name. The published package is
-> **`dsh-remote-workspace-zmang`** (latest `1.0.1`); the source package, zip
-> filename, GitHub repository and requested plugin name remain
-> `dsh-remote-workspace`. If the exact npm name becomes available, publish this
-> package under it unchanged.
+> **`dsh-remote-workspace-zmang`**; the source package, zip filename, GitHub
+> repository and requested plugin name remain `dsh-remote-workspace`. If the
+> exact npm name becomes available, publish this package under it unchanged.
 
 ### From npm
 

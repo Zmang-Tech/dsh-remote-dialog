@@ -3,6 +3,23 @@
 Add a directory on an SSH machine as a DeepSeek Harness workspace. Project work
 runs on the remote machine; the conversation and its history remain in DSH.
 
+## Screenshots
+
+**Add a remote workspace.** The Add workspace action offers both remote and
+local directories; saved remote workspaces can be used or removed.
+
+![Add remote workspace dialog](../images/add-remote-workspace.png)
+
+**Remote workspace in the picker.** A remote workspace behaves like a local
+project in the workspace list; only its tool execution target differs.
+
+![Workspace picker with a remote workspace](../images/workspace-picker.png)
+
+**Plugin detail.** The Plugin Manager shows the bundle title, version, icon,
+description and enable switch.
+
+![Remote workspace plugin detail page](../images/plugin-detail.png)
+
 ## What the plugin adds
 
 - A **Remote workspace** option in every Workspace directory picker.

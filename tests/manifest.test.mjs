@@ -18,6 +18,7 @@ test('manifest carries the requested identity and entry points', () => {
   assert.equal(pkg.exports['./client'], './client.js')
   assert.ok(pkg.files.includes('lib'))
   assert.ok(pkg.files.includes('client.js'))
+  assert.ok(pkg.files.includes('images'))
   assert.ok(pkg.files.includes('locale/*.json'))
   assert.equal(pkg.dependencies.ssh2, '^1.17.0')
 })
@@ -50,4 +51,17 @@ test('mandatory bilingual documentation is present', () => {
   const zh = fs.readFileSync(path.join(root, 'README.zh-CN.md'), 'utf8')
   assert.match(en, /Remote workspace/)
   assert.match(zh, /远程工作区/)
+})
+
+test('documentation screenshots exist and are PNG images', () => {
+  const screenshots = [
+    'images/add-remote-workspace.png',
+    'images/workspace-picker.png',
+    'images/plugin-detail.png',
+  ]
+  for (const file of screenshots) {
+    const raw = fs.readFileSync(path.join(root, file))
+    assert.deepEqual([...raw.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], `${file} is not a PNG`)
+    assert.ok(raw.length > 1000)
+  }
 })
