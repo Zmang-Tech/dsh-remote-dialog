@@ -31,6 +31,7 @@
 ## 环境要求
 
 - DSH `0.3.0-rc.1` 或兼容的 `0.3.x` 版本。
+- Host 运行时需要 Node.js 24 或更高版本（DSH Desktop 运行时已内置）。
 - 运行 DSH 的机器上有 OpenSSH 的 `ssh-keygen`（插件使用 `ssh-keygen` 生成密钥；
   SSH 连接本身通过 `ssh2` 完成，不依赖本地 `ssh` 命令）。
 - 远程 Linux/macOS 主机开启 SSH 服务并支持 SFTP。v1 不支持原生 Windows 远程主机

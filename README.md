@@ -38,6 +38,8 @@ Author: [Zmang-Tech](https://github.com/Zmang-Tech) · License: Apache-2.0
 ## Requirements
 
 - DSH `0.3.0-rc.1` or a compatible `0.3.x` release.
+- Node.js 24 or newer for the Host runtime (the DSH desktop runtime already
+  provides this).
 - Local OpenSSH tools, especially `ssh-keygen`, on the machine running DSH.
   (`ssh` itself is not required by the plugin; it talks SSH through `ssh2`.)
 - A remote Linux or macOS host running an SSH server with SFTP enabled.

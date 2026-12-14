@@ -31,7 +31,7 @@
     "remote-development"
   ],
   "engines": {
-    "node": ">=22",
+    "node": ">=24",
     "dsh": "^0.3.0-rc.1"
   },
   "scripts": {
