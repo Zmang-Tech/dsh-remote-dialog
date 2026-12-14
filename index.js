@@ -156,19 +156,21 @@ export async function apply(ctx) {
     ssh.dispose()
   }, 'remote-dialog: transport disposal')
 
-  // Restore workspace registrations and mirrored conversations before the
-  // browser connects so the session list already contains remote Sessions.
-  // Workspace registry availability is asynchronous, so wait for its
-  // activation instead of sampling it during this plugin's own apply.
-  const startup = new Promise(resolve => {
-    let finished = false
-    const finish = () => {
-      if (finished) return
-      finished = true
-      resolve()
-    }
-    const timer = setTimeout(finish, 20000)
-    timer.unref?.()
+  // Restore workspace registrations and mirrored conversations after this
+  // plugin's activation instead of blocking it.
+  //
+  // The restore talks to remote SSH hosts, so awaiting it here would keep the
+  // Loader's composition pending: at boot it delays the app's ready signal,
+  // and after a live plugin installation it delays the profile
+  // reconciliation. While that reconciliation is in flight the workspace
+  // services are briefly unmounted, and a directory pick adopted during that
+  // window fails with `gateway/service-unavailable: ... "workspaceController"
+  // is unavailable`. Deferring the restore keeps activation and reconciliation
+  // independent from network latency.
+  let restoreStarted = false
+  const restore = () => {
+    if (restoreStarted) return
+    restoreStarted = true
     ctx.inject(['workspaceRegistry'], () => {
       void (async () => {
         try {
@@ -183,14 +185,15 @@ export async function apply(ctx) {
           }
         } catch (error) {
           logger.warn?.(`[remote-dialog] startup restore failed: ${messageOf(error)}`)
-        } finally {
-          clearTimeout(timer)
-          finish()
         }
       })()
     })
-  })
-  await startup
+  }
+  // One macrotask lets the current fiber settle first, so not even the first
+  // restore step can hold up the composition that mounts this plugin.
+  const restoreTimer = setImmediate(restore)
+  restoreTimer.unref?.()
+  ctx.effect(() => () => clearImmediate(restoreTimer), 'remote-dialog: startup restore')
 
   logger.info('[remote-dialog] host ready')
 }

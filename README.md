@@ -61,6 +61,11 @@ enable switch. The detail page is generated from the package documentation.
 - **Passwords are never stored**: setup uses the password (or existing key) once
   to install the plugin's generated Ed25519 public key; later connections use that
   key. The private key stays in the DSH profile data directory.
+- **Registration retries**: installing or updating a plugin recomposes the Host
+  profile and its workspace services can be briefly unavailable. The pick flow
+  retries the workspace registration for a few seconds and reports a persistent
+  failure inside its own dialog, so DSH's folder-error modal does not appear after
+  an installation.
 - **Bilingual UI and docs**: Chinese and English dictionaries and READMEs.
 
 ## Requirements
@@ -176,7 +181,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.0.0.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.0.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

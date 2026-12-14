@@ -46,6 +46,8 @@ window.__ModuleLoader__.load({
       remove: '移除',
       use: '使用',
       saving: '正在添加远程工作区…',
+      registering: '正在注册到 DSH 工作区…',
+      registerFailed: '无法在 DSH 中注册该工作区：',
       loading: '加载中…',
       emptyDirectory: '目录为空',
       chooseMode: '选择工作区类型',
@@ -96,6 +98,8 @@ window.__ModuleLoader__.load({
       remove: 'Remove',
       use: 'Use',
       saving: 'Adding remote workspace…',
+      registering: 'Registering the DSH workspace…',
+      registerFailed: 'The DSH workspace could not be registered: ',
       loading: 'Loading…',
       emptyDirectory: 'This directory is empty',
       chooseMode: 'Choose a workspace kind',
@@ -195,6 +199,49 @@ window.__ModuleLoader__.load({
         throw error
       }
       return payload.value
+    }
+
+    /** Wait for one short delay. */
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms))
+    }
+
+    /**
+     * Whether a failed workspace adoption looks like a transient Host service
+     * gap rather than a rejected path.
+     */
+    function isTransientAdoptionError(error) {
+      const message = String(error?.message ?? error ?? '')
+      return /service-unavailable|peer-disposed|method is no longer mounted|transport failure|HTTP 5\d\d|Failed to fetch|ECONN|network/i.test(message)
+    }
+
+    /**
+     * Register the picked directory through the Client workspace service before
+     * handing it to the shipped directory-flow owner.
+     *
+     * The owner adopts a pick with a single `workspace/create` call and reports
+     * any failure in its own folder-error modal. Right after a plugin install the
+     * Host recomposes its profile, and the workspace controller service can be
+     * briefly unmounted, so that single call may fail with
+     * `gateway/service-unavailable`. Retrying here absorbs the transient gap;
+     * the owner's own adoption then resolves the already-registered workspace
+     * and only navigates.
+     */
+    async function registerWorkspacePath(ctx, target, attempts = 4) {
+      const service = ctx && typeof ctx.get === 'function' ? ctx.get('workspaces') : undefined
+      if (service === undefined || typeof service.create !== 'function') return
+      let lastError
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        try {
+          await service.create({ path: target })
+          return
+        } catch (caught) {
+          lastError = caught
+          if (!isTransientAdoptionError(caught)) throw caught
+          await sleep(250 * (attempt + 1))
+        }
+      }
+      throw lastError
     }
 
     /** Format one remote absolute path as an @ mention. */
@@ -324,14 +371,40 @@ window.__ModuleLoader__.load({
         }
       }, [form, auth])
 
+      /**
+       * Register the picked directory, then hand it to the shipped owner.
+       *
+       * Returns false when registration failed; the dialog keeps the error and
+       * stays open so the operator can retry, instead of reloading the page over
+       * the owner's folder-error modal.
+       */
+      const commitPicked = useCallback(async target => {
+        setError('')
+        setSaving(true)
+        try {
+          await registerWorkspacePath(props.ctx, target)
+        } catch (caught) {
+          setSaving(false)
+          setError(`${t('registerFailed')}${caught?.message || String(caught)}`)
+          return false
+        }
+        try {
+          onPicked(target)
+        } catch (caught) {
+          onError?.(caught?.message || String(caught))
+        }
+        return true
+      }, [props.ctx, onPicked, onError, t])
+
       const useCurrentFolder = useCallback(async () => {
         if (currentPath === '') { setError(t('pathRequired')); return }
         setSaving(true)
         setError('')
         try {
           const value = await api('add', { method: 'POST', body: { ...form, remotePath: currentPath } })
+          const accepted = await commitPicked(value.localPath)
+          if (!accepted) return
           setNotice(t('added'))
-          try { onPicked(value.localPath) } catch (caught) { onError?.(caught?.message || String(caught)) }
           // Reload so the new Workspace, its restored Sessions, and the remote
           // environment are all visible in one consistent page state.
           setTimeout(() => window.location.reload(), 700)
@@ -339,11 +412,11 @@ window.__ModuleLoader__.load({
           setError(caught.message || String(caught))
           setSaving(false)
         }
-      }, [currentPath, form, onPicked, onError, t])
+      }, [currentPath, form, commitPicked, t])
 
-      const useSaved = useCallback(workspace => {
-        try { onPicked(workspace.localPath) } catch (caught) { onError?.(caught?.message || String(caught)) }
-      }, [onPicked, onError])
+      const useSaved = useCallback(async workspace => {
+        await commitPicked(workspace.localPath)
+      }, [commitPicked])
 
       const removeSaved = useCallback(async workspace => {
         if (!window.confirm(t('removeConfirm'))) return
@@ -366,7 +439,7 @@ window.__ModuleLoader__.load({
           if (service && typeof service.pickDirectory === 'function') {
             const picked = await service.pickDirectory()
             if (typeof picked === 'string' && picked.trim() !== '') {
-              onPicked(picked)
+              await commitPicked(picked)
               return
             }
             if (picked === null) return
@@ -375,12 +448,12 @@ window.__ModuleLoader__.load({
           setError(caught.message || String(caught))
         }
         setView('local')
-      }, [props.ctx, onPicked])
+      }, [props.ctx, commitPicked])
 
-      const submitLocal = useCallback(() => {
+      const submitLocal = useCallback(async () => {
         if (localPath.trim() === '') { setError(t('pathRequired')); return }
-        try { onPicked(localPath.trim()) } catch (caught) { onError?.(caught?.message || String(caught)) }
-      }, [localPath, onPicked, onError, t])
+        await commitPicked(localPath.trim())
+      }, [localPath, commitPicked, t])
 
       if (!open) return null
 
@@ -509,7 +582,7 @@ window.__ModuleLoader__.load({
           : view === 'browse'
             ? h('button', { style: theme.primary, onClick: useCurrentFolder, disabled: loading || saving || busy }, saving ? t('saving') : t('useFolder'))
             : view === 'local'
-              ? h('button', { style: theme.primary, onClick: submitLocal }, t('useFolder'))
+              ? h('button', { style: theme.primary, onClick: submitLocal, disabled: saving }, saving ? t('registering') : t('useFolder'))
               : null,
       )
 
@@ -561,16 +634,30 @@ window.__ModuleLoader__.load({
         for (const hole of holes) {
           // A lower number has higher shadowing priority. Shadow the shipped
           // directory-picker outlet so Add workspace reaches this combined
-          // local/remote flow instead of the local-only chooser.
-          ctx.slots.inject(hole, () => ctx.slots.register({ name: hole, priority: -100 }, props => h(RemoteWorkspaceFlow, { ...props, t, ctx })))
+          // local/remote flow instead of the local-only chooser. Each hole owns
+          // its own effect and tolerates a conflicting registration (for
+          // example a second copy of this plugin loaded from another profile
+          // path): one failed surface must not unpack the others.
+          try {
+            ctx.effect(() => ctx.slots.inject(hole, () => ctx.slots.register(
+              { name: hole, priority: -100 },
+              props => h(RemoteWorkspaceFlow, { ...props, t, ctx }),
+            )), `remote-dialog: ${hole}`)
+          } catch (caught) {
+            console.warn(`remote-dialog: cannot occupy ${hole}:`, caught)
+          }
         }
 
-        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-          name: 'conversation.composer.dock', id: 'remote-dialog-badge', order: 40,
-        }, props => {
-          const sessionId = props.sessionId || props.session?.sessionId
-          return h(RemoteSessionBadge, { sessionId })
-        }))
+        try {
+          ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+            name: 'conversation.composer.dock', id: 'remote-dialog-badge', order: 40,
+          }, props => {
+            const sessionId = props.sessionId || props.session?.sessionId
+            return h(RemoteSessionBadge, { sessionId })
+          })), 'remote-dialog: composer badge')
+        } catch (caught) {
+          console.warn('remote-dialog: cannot occupy conversation.composer.dock:', caught)
+        }
 
         const source = {
           trigger: '@',
@@ -618,7 +705,11 @@ window.__ModuleLoader__.load({
             serialize(ref) { return Promise.resolve(ref) },
           },
         }
-        ctx.effect(() => ctx.inputTriggers.registerSource(source), 'remote-dialog: @ source')
+        try {
+          ctx.effect(() => ctx.inputTriggers.registerSource(source), 'remote-dialog: @ source')
+        } catch (caught) {
+          console.warn('remote-dialog: cannot register the @ source:', caught)
+        }
       },
     }
   },

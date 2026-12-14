@@ -42,6 +42,11 @@ The plugin creates a local placeholder directory under
 that placeholder, while the Session's tool calls are routed by
 `remote_workspace` to the real remote directory.
 
+Registering the Workspace is retried for a few seconds, because installing or
+updating a plugin recomposes the Host profile and its workspace services can be
+briefly unavailable. A failure that survives the retries is reported in the
+plugin's own dialog and leaves it open, so it can be retried without leaving DSH.
+
 ## Work in the remote Session
 
 The agent is told to use `remote_workspace` with these actions:

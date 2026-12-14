@@ -50,6 +50,9 @@ Markdown 文档生成。
   会话存储，从而在远程工作区下重新看到历史对话。
 - **不保存密码**：添加时使用一次密码（或已有私钥）安装插件生成的 Ed25519 公钥，之后
   使用私钥连接。密码不会写入磁盘。
+- **注册重试**：安装或更新插件时 Host 会重算配置，工作区服务可能短暂不可用。选择目录
+  时插件会重试注册工作区几秒钟，持续失败会在插件自己的对话框中提示，因此安装插件后
+  不会再弹出 DSH 的“无法打开文件夹”报错。
 - **中英文界面与文档**。
 
 ## 环境要求
@@ -149,7 +152,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.0.0.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.0.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

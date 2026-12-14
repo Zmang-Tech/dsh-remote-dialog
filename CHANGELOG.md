@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.0
+
+- Fix a workspace-registration failure after installing the plugin: adopting a
+  remote or local directory used to surface
+  `workspace create failed: gateway/service-unavailable: ... "workspaceController" is unavailable`
+  in DSH's folder-error dialog when the Host profile was still recomposing.
+- The pick flow now registers the workspace through the Client workspace service
+  with bounded retries before handing the path to DSH, and reports a persistent
+  failure inside the plugin's own dialog instead of reloading the page over the
+  error modal.
+- The Host startup restore no longer waits inside `apply`: it runs after the
+  plugin's activation settles, so neither boot nor a live plugin installation
+  blocks on SSH round trips or mirrored session imports.
+- Workspace registration recreates a missing local placeholder directory and
+  retries a transient registry failure, so a remote workspace is not silently
+  lost when the placeholder or the Host services are briefly unavailable.
+- Client slot registrations (directory flows, composer badge, `@` source) are
+  independent and tolerate a conflicting registration from another copy of the
+  plugin.
+
 ## 1.0.0
 
 - Initial release.
