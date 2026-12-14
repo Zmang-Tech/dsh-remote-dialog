@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1
+
+- Fix the remote directory browser ignoring every pick: the Host listing
+  projection dropped each entry's absolute `path`, so clicking a directory row
+  re-listed the home directory instead of the picked child and the dialog looked
+  unselectable.
+- Keep the browser resilient when an entry arrives without `path` by resolving
+  the child path from the directory currently on screen.
+- Add regression tests for the listing projection.
+
 ## 1.1.0
 
 - Fix a workspace-registration failure after installing the plugin: adopting a

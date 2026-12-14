@@ -252,6 +252,13 @@ window.__ModuleLoader__.load({
       return `@${withSlash}`
     }
 
+    /** Resolve one listing entry's absolute path from the browsed directory. */
+    function childPath(base, name) {
+      const root = String(base ?? '/')
+      const prefix = root === '' || root === '/' ? '/' : `${root.replace(/\/+$/u, '')}/`
+      return `${prefix}${String(name ?? '').replace(/^\/+/u, '')}`
+    }
+
     /** Strip the API's absolute path to a readable label. */
     function labelOf(path, root) {
       if (root && path.startsWith(root)) {
@@ -506,7 +513,7 @@ window.__ModuleLoader__.load({
                 ? h('div', { style: { padding: 16, ...theme.muted } }, t('emptyDirectory'))
                 : entries.map(entry => h(EntryRow, {
                   key: entry.path || entry.name, entry,
-                  onOpen: selected => openPath(selected.path),
+                  onOpen: selected => openPath(selected.path || childPath(currentPath, selected.name)),
                 })),
           ),
           error !== '' ? h('p', { style: theme.error }, error) : null,

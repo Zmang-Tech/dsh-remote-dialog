@@ -181,7 +181,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.0.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.1.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

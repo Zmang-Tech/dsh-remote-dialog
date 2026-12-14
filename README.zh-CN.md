@@ -152,7 +152,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.0.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.1.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`
