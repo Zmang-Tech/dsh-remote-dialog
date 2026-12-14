@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Remote workspace">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5c8dff"/>
+      <stop offset="1" stop-color="#2f5fd4"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#g)"/>
+  <path d="M15 23.5h13l3 4H49a3 3 0 0 1 3 3V43a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3V26.5a3 3 0 0 1 3-3Z" fill="#fff" opacity=".95"/>
+  <circle cx="23" cy="35" r="3.2" fill="#3b6fe8"/>
+  <circle cx="44" cy="30" r="2.5" fill="#3b6fe8"/>
+  <circle cx="44" cy="41" r="2.5" fill="#3b6fe8"/>
+  <path d="M26 34.2 41.5 30.7M26 36 41.5 40.3" stroke="#3b6fe8" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,9 @@
+dsh-remote-workspace
+Copyright 2026 Zmang-Tech
+
+This product includes software developed by the DeepSeek Harness project
+(https://github.com/deepseek-ai/deepseek-harness), used as the host platform and
+as API documentation for plugin development.
+
+This product depends on ssh2 (https://github.com/mscdex/ssh2), licensed under
+the MIT License.

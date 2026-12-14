@@ -1,1 +1,157 @@
 # dsh-remote-workspace
+
+Remote SSH workspaces for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
+
+Add a directory on a remote Linux or macOS machine as a Workspace. The agent then
+reads and writes files, runs shell commands, tests, builds and package managers on
+that machine, while the conversation continues in the DSH Web UI. Type `@` in the
+composer to reference remote files and folders. Conversation logs are mirrored to
+`<remote-workspace>/.dsh/sessions` and restored the next time the workspace is
+opened.
+
+Author: [Zmang-Tech](https://github.com/Zmang-Tech) · License: Apache-2.0
+
+## Features
+
+- **Add remote workspace** in the workspace picker: choose **Remote workspace**,
+  enter the SSH host, port, user and authentication, browse remote directories,
+  and attach one as a workspace.
+- **Remote command and file tools**: the agent gets a `remote_workspace` tool with
+  `exec`, `read`, `write`, `edit`, `list`, `glob`, `grep`, `mkdir`, `remove`,
+  `move`, `stat`, `sync`, and `status` actions. Relative paths resolve against the
+  remote workspace root.
+- **Correct tool routing**: in a remote Session the local `read`, `write`, `edit`,
+  `apply_patch`, `glob`, `grep`, `bash`, and `pwsh` tools are denied with a clear
+  message, so the agent cannot silently operate on the local placeholder path.
+- **Remote `@` mentions**: the composer `@` menu lists files and folders from the
+  current remote workspace. Picked references are sent as absolute `@path` text
+  for the remote machine; folders support drill-down.
+- **Remote conversation logs**: after each completed turn the local session log is
+  mirrored to `<remote>/.dsh/sessions/`. On startup and when a workspace is added,
+  mirrored logs are imported into the local session store, so the conversations
+  appear under the remote workspace again.
+- **Passwords are never stored**: setup uses the password (or existing key) once
+  to install the plugin's generated Ed25519 public key; later connections use that
+  key. The private key stays in the DSH profile data directory.
+- **Bilingual UI and docs**: Chinese and English dictionaries and READMEs.
+
+## Requirements
+
+- DSH `0.3.0-rc.1` or a compatible `0.3.x` release.
+- Local OpenSSH tools, especially `ssh-keygen`, on the machine running DSH.
+  (`ssh` itself is not required by the plugin; it talks SSH through `ssh2`.)
+- A remote Linux or macOS host running an SSH server with SFTP enabled.
+  Native Windows remotes are not supported by this release (the remote fact
+  probe and `.dsh` paths assume a POSIX shell).
+- The remote user must be able to write the selected directory and `~/.ssh/authorized_keys`.
+
+## Install
+
+### From npm
+
+```bash
+dsh plugin install dsh-remote-workspace
+```
+
+or use **Plugins → Add plugin** and enter `dsh-remote-workspace`.
+
+### From a local checkout
+
+```bash
+npm install
+```
+
+Then use **Plugins → Add plugin → local directory** and select this package
+directory. Enable the **Remote workspace** row if it is not enabled.
+
+After installation, reload the Web UI once so the new client module is loaded.
+
+## Usage
+
+1. Open the workspace sidebar and click **Add workspace**.
+2. Choose **Remote workspace**.
+3. Enter host, port, username, and a password or private-key path, then click
+   **Connect**. The first connection records the host-key fingerprint.
+4. Browse to the remote project directory and click **Use this directory**.
+5. The page reloads; the remote workspace appears in the sidebar. Start a new
+   Session in it and ask the agent to read code, run tests, or build the project.
+6. Type `@` in the composer to reference remote files; folders can be drilled
+   into with Tab or the row chevron.
+
+The plugin writes `<remote>/.dsh/` with:
+
+```text
+.dsh/
+  README.md
+  remote-workspace.json
+  sessions/
+    <session-id>.jsonl.zstd
+```
+
+## How it works
+
+- The Host plugin stores workspace records in `$DSH_HOME/remote-workspace/`.
+  Each workspace has a local placeholder directory under
+  `$DSH_HOME/remote-workspace/workspaces/<id>/`. The DSH workspace registry points
+  at that placeholder; it is never used for project files.
+- SSH and SFTP are provided by [`ssh2`](https://github.com/mscdex/ssh2). One
+  connection is pooled per remote workspace.
+- The `remote_workspace` tool is registered globally and resolves the calling
+  Session's workspace from its stored `cwd`. A system-prompt section injects the
+  remote host and directory only for Sessions attached to a remote workspace.
+- A tool guard denies the local file and shell tools in those Sessions.
+- After `turn/end`, a debounced job copies the local session artifact to the
+  remote `.dsh/sessions/` folder. On startup the plugin lists that folder, imports
+  missing logs into the local session store (rewriting the header `cwd` to the
+  local placeholder), and attaches the sessions to the workspace.
+
+## Limitations
+
+- The right-hand file tree, terminal panel and diff view continue to show local
+  paths. Use the `remote_workspace` tool or the `@` menu for remote files.
+- Remote operations require POSIX shell and SFTP; native Windows remotes are not
+  supported in v1.
+- Conversation mirroring is a snapshot after each turn, not a byte-for-byte
+  real-time replica. A crash in the middle of a turn can lose that turn's remote
+  copy; the local log remains authoritative.
+- Imported logs are merged by session id; an existing local session is never
+  overwritten. Delete the local session artifact to force a re-import.
+- A remote workspace needs a reachable SSH host at DSH startup for best results;
+  an unreachable host is reported in the Host log and can be retried by opening
+  the workspace picker and using **Use** on the saved workspace after the host is
+  reachable.
+- The plugin does not manage remote host keys through a settings page; the first
+  observed key is pinned in the plugin data directory. Remove the workspace and
+  re-add it after a deliberate server reinstall.
+- File uploads and attachments are not automatically copied to the remote host.
+  Use `remote_workspace action=write` or `action=exec` for transfer operations.
+
+## Configuration
+
+The plugin currently has no user-editable Host config. Runtime defaults:
+
+| Item | Default |
+| --- | --- |
+| Data directory | `$DSH_HOME/remote-workspace` |
+| Session root | `$DSH_HOME/sessions` |
+| Connect timeout | 20 s |
+| Command timeout | 120 s |
+| Read cap | 1 MiB |
+
+`$DSH_HOME` defaults to `~/.dsh`.
+
+## Development
+
+```bash
+npm install
+npm test          # node:test unit tests
+npm run check     # syntax, manifest, locale, and package checks
+npm run build:zip # dist/dsh-remote-workspace-v1.0.0.zip
+```
+
+The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and
+`dsh.client` in `package.json` loads `client.js` in the Web UI.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

@@ -1,0 +1,100 @@
+# Remote workspace
+
+Add a directory on an SSH machine as a DeepSeek Harness workspace. Project work
+runs on the remote machine; the conversation and its history remain in DSH.
+
+## What the plugin adds
+
+- A **Remote workspace** option in every Workspace directory picker.
+- A `remote_workspace` agent tool for remote shell commands and file operations.
+- A `@` reference source that lists files and directories in the current remote
+  workspace.
+- A system-prompt section and a tool guard that keep local file/shell tools out of
+  remote Sessions.
+- A conversation mirror under `<remote>/.dsh/sessions/`.
+
+## Add a remote workspace
+
+Open **Add workspace**, choose **Remote workspace**, enter the host and
+credentials, connect, and browse to the directory. The first connection pins the
+host key. The setup password or private key is used only to install the plugin's
+generated public key; it is not stored.
+
+The plugin creates a local placeholder directory under
+`$DSH_HOME/remote-workspace/workspaces/<id>/`. The Workspace registry points at
+that placeholder, while the Session's tool calls are routed by
+`remote_workspace` to the real remote directory.
+
+## Work in the remote Session
+
+The agent is told to use `remote_workspace` with these actions:
+
+| Action | Purpose |
+| --- | --- |
+| `status` | Show the remote host and working directory. |
+| `exec` | Run a shell command in the remote working directory. |
+| `read` | Read a remote file with line windows. |
+| `write` | Create or overwrite a remote file. |
+| `edit` | Replace exact text in a remote file. |
+| `list` | List a remote directory. |
+| `glob` | Find remote paths by glob pattern. |
+| `grep` | Search remote file contents. |
+| `mkdir` / `remove` / `move` / `stat` | Remote filesystem operations. |
+| `sync` | Mirror the current conversation to the remote `.dsh` folder. |
+
+The local `read`, `write`, `edit`, `apply_patch`, `glob`, `grep`, `bash`, and
+`pwsh` tools are denied in remote Sessions. Their denial names
+`remote_workspace` so the model can recover.
+
+## Mention remote files
+
+In a remote Session, type `@` and choose an entry from the remote group. A pick
+inserts an atomic reference whose sent form is an absolute `@path`. Folder rows
+have a drill action. The standard local `@` file source remains available for
+local Sessions.
+
+## Conversation mirror
+
+After each `turn/end`, the local session artifact is copied to
+
+```text
+<remote-workspace>/.dsh/sessions/<session-id>.jsonl.zstd
+```
+
+At DSH startup and when a remote workspace is added, the plugin reads this folder
+and imports logs that do not exist locally. Imported logs get the local
+placeholder path in their header `cwd`, are written into the local JSONL session
+store, and are attached to the Workspace, so their rows appear under the remote
+workspace.
+
+## Data and credentials
+
+| Item | Location |
+| --- | --- |
+| Workspace records | `$DSH_HOME/remote-workspace/workspaces.json` |
+| Generated private key | `$DSH_HOME/remote-workspace/keys/id_ed25519` |
+| Known hosts | `$DSH_HOME/remote-workspace/known_hosts` |
+| Local placeholders | `$DSH_HOME/remote-workspace/workspaces/<id>/` |
+| Session mirror (remote) | `<remote-workspace>/.dsh/` |
+
+Passwords and key passphrases are not persisted. Removing a workspace from the
+plugin registry does not delete remote files, remote `.dsh` data, local
+conversation logs, or the local placeholder.
+
+## Limitations
+
+- Remote POSIX hosts only in v1; native Windows targets are not supported.
+- The local file tree, terminal and diff panels do not follow the remote host.
+- Conversation mirroring is a per-turn snapshot; the local log is authoritative.
+- Existing local sessions are never overwritten by an import.
+- Attachments are not uploaded automatically.
+
+## Verify
+
+1. Install and reload the Web UI.
+2. Add a remote workspace from `Add workspace`.
+3. Start a Session under it and ask the agent to run `pwd`, list files, and run a
+   build or test command.
+4. Type `@` and confirm remote files appear.
+5. Finish a turn, inspect `<remote>/.dsh/sessions/`, then restart DSH and confirm
+   the conversation appears under the remote workspace.

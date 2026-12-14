@@ -1,0 +1,82 @@
+{
+  "name": "dsh-remote-workspace",
+  "version": "1.0.0",
+  "description": "Remote SSH workspaces for DeepSeek Harness: add a remote directory as a workspace, run shell commands and file operations on the remote machine, mention remote files with @, and keep conversation logs in the remote workspace's .dsh directory.",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Zmang-Tech",
+    "url": "https://github.com/Zmang-Tech"
+  },
+  "type": "module",
+  "main": "index.js",
+  "icon": "./icon.svg",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "homepage": "https://github.com/Zmang-Tech/dsh-remote-workspace#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Zmang-Tech/dsh-remote-workspace.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Zmang-Tech/dsh-remote-workspace/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "remote-workspace",
+    "ssh",
+    "sftp",
+    "remote-development"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.1"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "check": "node scripts/check.mjs",
+    "build:zip": "node scripts/build-zip.mjs",
+    "prepublishOnly": "npm run check"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "dependencies": {
+    "ssh2": "^1.17.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-input-trigger"
+      ]
+    }
+  }
+}

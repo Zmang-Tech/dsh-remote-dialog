@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Remote workspace",
+    "description": "Add an SSH directory as a workspace, run commands and file operations on the remote machine, mention remote files with @, and keep conversation logs in the remote workspace's .dsh folder.",
+    "detail": "docs/DETAIL.md"
+  }
+}
