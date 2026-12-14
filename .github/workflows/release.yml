@@ -17,7 +17,11 @@ jobs:
       # README. Set this to dsh-remote-workspace once that ownership changes.
       NPM_PACKAGE_NAME: dsh-remote-workspace-zmang
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 repository)
+        run: |
+          git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --depth 1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 24
