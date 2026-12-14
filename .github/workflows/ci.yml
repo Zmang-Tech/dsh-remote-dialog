@@ -36,6 +36,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.node-version == 24
         with:
-          name: dsh-remote-workspace-v1.0.0
-          path: dist/dsh-remote-workspace-v1.0.0.zip
+          name: dsh-remote-dialog-zip
+          path: dist/*.zip
           if-no-files-found: error
