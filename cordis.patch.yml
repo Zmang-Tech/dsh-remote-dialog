@@ -1,8 +1,8 @@
-# dsh-remote-workspace bundle: one Host plugin row. The Host half owns the
-# remote SSH connections, the remote-workspace registry, the browser routes,
+# dsh-remote-dialog bundle: one Host plugin row. The Host half owns the
+# remote SSH connections, the remote-dialog registry, the browser routes,
 # the `remote_workspace` agent tool, and remote conversation mirroring. The
 # browser half in client.js adds the remote workspace flow to the Workspace
 # picker and the remote @ reference source.
 - insert:
-    - id: remote-workspace
-      name: dsh-remote-workspace
+    - id: remote-dialog
+      name: dsh-remote-dialog

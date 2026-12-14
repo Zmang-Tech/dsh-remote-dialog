@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 test('manifest carries the requested identity and entry points', () => {
-  assert.equal(pkg.name, 'dsh-remote-workspace')
+  assert.equal(pkg.name, 'dsh-remote-dialog')
   assert.equal(pkg.version, '1.0.0')
   assert.equal(pkg.author.name, 'Zmang-Tech')
   assert.equal(pkg.license, 'Apache-2.0')
@@ -55,7 +55,7 @@ test('mandatory bilingual documentation is present', () => {
 
 test('documentation screenshots exist and are PNG images', () => {
   const screenshots = [
-    'images/add-remote-workspace.png',
+    'images/add-remote-dialog.png',
     'images/workspace-picker.png',
     'images/plugin-detail.png',
   ]

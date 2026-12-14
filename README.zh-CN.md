@@ -1,4 +1,4 @@
-# dsh-remote-workspace
+# dsh-remote-dialog
 
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供远程 SSH 工作区。
 
@@ -13,7 +13,7 @@
 
 ### 添加远程工作区
 
-![添加远程工作区对话框](images/add-remote-workspace.png)
+![添加远程工作区对话框](images/add-remote-dialog.png)
 
 点击 **添加工作区** 后，可以选择 **远程工作区** 或 **本地工作区**。远程表单通过 SSH
 连接并记录主机密钥指纹，支持浏览远程目录；已保存的远程工作区会列出 **使用** 和
@@ -64,19 +64,13 @@ Markdown 文档生成。
 
 ## 安装
 
-> **npm 包名说明。** npm 上的 `dsh-remote-workspace` 已被一个无关项目
-> （`graydovee`）占用，因此本版本无法用该精确名称发布。实际发布包名为
-> **`dsh-remote-workspace-zmang`**；源码包、zip 文件名、GitHub 仓库以及
-> 用户要求的插件名称仍为 `dsh-remote-workspace`。若以后取得精确名称，
-> 可直接用原包名发布本包。
-
 ### 从 npm 安装
 
 ```bash
-dsh plugin install dsh-remote-workspace-zmang
+dsh plugin install dsh-remote-dialog
 ```
 
-或在 **插件 → 添加插件** 中输入 `dsh-remote-workspace-zmang`。
+或在 **插件 → 添加插件** 中输入 `dsh-remote-dialog`。
 
 ### 从本地目录安装
 
@@ -101,15 +95,15 @@ npm install
 ```text
 .dsh/
   README.md
-  remote-workspace.json
+  remote-dialog.json
   sessions/
     <session-id>.jsonl.zstd
 ```
 
 ## 工作原理
 
-- Host 插件把远程工作区记录保存在 `$DSH_HOME/remote-workspace/`。每个远程工作区有一个
-  本地占位目录 `$DSH_HOME/remote-workspace/workspaces/<id>/`，DSH 的工作区注册表指向
+- Host 插件把远程工作区记录保存在 `$DSH_HOME/remote-dialog/`。每个远程工作区有一个
+  本地占位目录 `$DSH_HOME/remote-dialog/workspaces/<id>/`，DSH 的工作区注册表指向
   这个占位目录；它不用于存放项目文件。
 - SSH/SFTP 由 [`ssh2`](https://github.com/mscdex/ssh2) 提供，每个远程工作区复用一条连接。
 - `remote_workspace` 工具全局注册，根据当前会话的 `cwd` 找到对应远程工作区。系统提示词
@@ -141,7 +135,7 @@ npm install
 
 | 项目 | 默认值 |
 | --- | --- |
-| 数据目录 | `$DSH_HOME/remote-workspace` |
+| 数据目录 | `$DSH_HOME/remote-dialog` |
 | 会话根目录 | `$DSH_HOME/sessions` |
 | 连接超时 | 20 秒 |
 | 命令超时 | 120 秒 |
@@ -155,7 +149,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-workspace-v1.0.0.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.0.0.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

@@ -1,5 +1,5 @@
 {
-  "name": "dsh-remote-workspace",
+  "name": "dsh-remote-dialog",
   "version": "1.0.0",
   "description": "Remote SSH workspaces for DeepSeek Harness: add a remote directory as a workspace, run shell commands and file operations on the remote machine, mention remote files with @, and keep conversation logs in the remote workspace's .dsh directory.",
   "license": "Apache-2.0",
@@ -14,18 +14,18 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "homepage": "https://github.com/Zmang-Tech/dsh-remote-workspace#readme",
+  "homepage": "https://github.com/Zmang-Tech/dsh-remote-dialog#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Zmang-Tech/dsh-remote-workspace.git"
+    "url": "git+https://github.com/Zmang-Tech/dsh-remote-dialog.git"
   },
   "bugs": {
-    "url": "https://github.com/Zmang-Tech/dsh-remote-workspace/issues"
+    "url": "https://github.com/Zmang-Tech/dsh-remote-dialog/issues"
   },
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
-    "remote-workspace",
+    "remote-dialog",
     "ssh",
     "sftp",
     "remote-development"

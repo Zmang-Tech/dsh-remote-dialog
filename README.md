@@ -1,4 +1,4 @@
-# dsh-remote-workspace
+# dsh-remote-dialog
 
 Remote SSH workspaces for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 
@@ -6,7 +6,7 @@ Add a directory on a remote Linux or macOS machine as a Workspace. The agent the
 reads and writes files, runs shell commands, tests, builds and package managers on
 that machine, while the conversation continues in the DSH Web UI. Type `@` in the
 composer to reference remote files and folders. Conversation logs are mirrored to
-`<remote-workspace>/.dsh/sessions` and restored the next time the workspace is
+`<remote-directory>/.dsh/sessions` and restored the next time the workspace is
 opened.
 
 Author: [Zmang-Tech](https://github.com/Zmang-Tech) · License: Apache-2.0
@@ -15,7 +15,7 @@ Author: [Zmang-Tech](https://github.com/Zmang-Tech) · License: Apache-2.0
 
 ### Add a remote workspace
 
-![Add remote workspace dialog](images/add-remote-workspace.png)
+![Add remote workspace dialog](images/add-remote-dialog.png)
 
 The **Add workspace** action now offers **Remote workspace** and **Local
 workspace**. The remote form connects over SSH, records the host-key fingerprint,
@@ -77,20 +77,13 @@ enable switch. The detail page is generated from the package documentation.
 
 ## Install
 
-> **npm package name.** The name `dsh-remote-workspace` on npm is already owned
-> by an unrelated project (`graydovee`), so this release cannot be published
-> under that exact registry name. The published package is
-> **`dsh-remote-workspace-zmang`**; the source package, zip filename, GitHub
-> repository and requested plugin name remain `dsh-remote-workspace`. If the
-> exact npm name becomes available, publish this package under it unchanged.
-
 ### From npm
 
 ```bash
-dsh plugin install dsh-remote-workspace-zmang
+dsh plugin install dsh-remote-dialog
 ```
 
-or use **Plugins → Add plugin** and enter `dsh-remote-workspace-zmang`.
+or use **Plugins → Add plugin** and enter `dsh-remote-dialog`.
 
 ### From a local checkout
 
@@ -120,16 +113,16 @@ The plugin writes `<remote>/.dsh/` with:
 ```text
 .dsh/
   README.md
-  remote-workspace.json
+  remote-dialog.json
   sessions/
     <session-id>.jsonl.zstd
 ```
 
 ## How it works
 
-- The Host plugin stores workspace records in `$DSH_HOME/remote-workspace/`.
+- The Host plugin stores workspace records in `$DSH_HOME/remote-dialog/`.
   Each workspace has a local placeholder directory under
-  `$DSH_HOME/remote-workspace/workspaces/<id>/`. The DSH workspace registry points
+  `$DSH_HOME/remote-dialog/workspaces/<id>/`. The DSH workspace registry points
   at that placeholder; it is never used for project files.
 - SSH and SFTP are provided by [`ssh2`](https://github.com/mscdex/ssh2). One
   connection is pooled per remote workspace.
@@ -169,7 +162,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 
 | Item | Default |
 | --- | --- |
-| Data directory | `$DSH_HOME/remote-workspace` |
+| Data directory | `$DSH_HOME/remote-dialog` |
 | Session root | `$DSH_HOME/sessions` |
 | Connect timeout | 20 s |
 | Command timeout | 120 s |
@@ -183,7 +176,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-workspace-v1.0.0.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.0.0.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

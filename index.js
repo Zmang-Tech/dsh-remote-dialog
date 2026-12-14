@@ -1,4 +1,4 @@
-/** Host half of dsh-remote-workspace. */
+/** Host half of dsh-remote-dialog. */
 
 import { messageOf } from './lib/util.js'
 import {
@@ -11,7 +11,7 @@ import { createRemoteWorkspaceTool } from './lib/tools.js'
 import { ensureAllWorkspaceEntities, workspaceForSession } from './lib/registry.js'
 
 /** Plugin row name. */
-export const name = 'remote-workspace'
+export const name = 'remote-dialog'
 
 /** This Host half needs the browser Fetch transport and the tool registry. */
 export const inject = ['connection']
@@ -58,8 +58,8 @@ export async function apply(ctx) {
   const sessionsRoot = resolveSessionsRoot()
   const store = new RemoteWorkspaceStore({ dataDir, sessionsRoot, logger })
   await store.load()
-  logger.info(`[remote-workspace] data directory: ${dataDir}`)
-  logger.info(`[remote-workspace] ${store.list().length} remote workspace(s)`)
+  logger.info(`[remote-dialog] data directory: ${dataDir}`)
+  logger.info(`[remote-dialog] ${store.list().length} remote workspace(s)`)
 
   const ssh = new SshPool({ store, logger })
   const mirror = new SessionMirror({ ctx, store, ssh, logger, sessionsRoot })
@@ -78,18 +78,18 @@ export async function apply(ctx) {
         }
       }
     }
-  }, 'remote-workspace: routes')
+  }, 'remote-dialog: routes')
 
   // The agent tool is global; it refuses to run outside a remote Session.
   ctx.inject(['tools'], child => {
     const dispose = child.tools.register(createRemoteWorkspaceTool({ ctx, store, ssh, mirror, logger }))
-    child.effect(() => dispose, 'remote-workspace: agent tool')
+    child.effect(() => dispose, 'remote-dialog: agent tool')
   })
 
   // Add remote instructions only for Sessions attached to a remote workspace.
   ctx.inject(['systemPrompt'], child => {
     const dispose = child.systemPrompt.section({
-      name: 'remote-workspace:instructions',
+      name: 'remote-dialog:instructions',
       order: child.systemPrompt.getSectionOrder('FILE_REFERENCE') + 1,
       text: assembly => {
         const session = assembly.session
@@ -98,7 +98,7 @@ export async function apply(ctx) {
         return record === undefined ? '' : instructionsFor(record)
       },
     })
-    child.effect(() => dispose, 'remote-workspace: prompt section')
+    child.effect(() => dispose, 'remote-dialog: prompt section')
   })
 
   // Deny local file/shell tools in a remote Session with a corrective message.
@@ -116,7 +116,7 @@ export async function apply(ctx) {
         info: { code: 'REMOTE_WORKSPACE_LOCAL_TOOL_DISABLED' },
       }
     })
-    child.effect(() => dispose, 'remote-workspace: local tool guard')
+    child.effect(() => dispose, 'remote-dialog: local tool guard')
   })
 
   // Mirror a Session to the remote workspace shortly after each completed turn.
@@ -128,7 +128,7 @@ export async function apply(ctx) {
     const timer = setTimeout(() => {
       syncTimers.delete(key)
       void mirror.syncSession(sessionId, record, { force: true }).catch(error => {
-        logger.warn?.(`[remote-workspace] background session sync failed: ${messageOf(error)}`)
+        logger.warn?.(`[remote-dialog] background session sync failed: ${messageOf(error)}`)
       })
     }, delayMs)
     timer.unref?.()
@@ -146,7 +146,7 @@ export async function apply(ctx) {
     const record = store.findByLocalPath(session.header?.cwd)
     if (record === undefined) return undefined
     return mirror.syncSession(session.id, record).catch(error => {
-      logger.warn?.(`[remote-workspace] flush sync failed: ${messageOf(error)}`)
+      logger.warn?.(`[remote-dialog] flush sync failed: ${messageOf(error)}`)
     })
   })
 
@@ -154,7 +154,7 @@ export async function apply(ctx) {
     for (const timer of syncTimers.values()) clearTimeout(timer)
     syncTimers.clear()
     ssh.dispose()
-  }, 'remote-workspace: transport disposal')
+  }, 'remote-dialog: transport disposal')
 
   // Restore workspace registrations and mirrored conversations before the
   // browser connects so the session list already contains remote Sessions.
@@ -176,13 +176,13 @@ export async function apply(ctx) {
           if (entities.size > 0) {
             const results = await mirror.importAll(entities)
             const imported = results.reduce((sum, item) => sum + (item.imported ?? 0), 0)
-            if (imported > 0) logger.info(`[remote-workspace] restored ${imported} remote conversation(s)`)
+            if (imported > 0) logger.info(`[remote-dialog] restored ${imported} remote conversation(s)`)
             for (const result of results) {
-              if (result.error !== undefined) logger.warn?.(`[remote-workspace] restore for ${result.workspaceId}: ${result.error}`)
+              if (result.error !== undefined) logger.warn?.(`[remote-dialog] restore for ${result.workspaceId}: ${result.error}`)
             }
           }
         } catch (error) {
-          logger.warn?.(`[remote-workspace] startup restore failed: ${messageOf(error)}`)
+          logger.warn?.(`[remote-dialog] startup restore failed: ${messageOf(error)}`)
         } finally {
           clearTimeout(timer)
           finish()
@@ -192,5 +192,5 @@ export async function apply(ctx) {
   })
   await startup
 
-  logger.info('[remote-workspace] host ready')
+  logger.info('[remote-dialog] host ready')
 }

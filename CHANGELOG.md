@@ -3,6 +3,7 @@
 ## 1.0.0
 
 - Initial release.
+- Package, repository, remote data directory and API namespace are named `dsh-remote-dialog`.
 - Add remote SSH directories as Workspaces from the Workspace picker.
 - Add the `remote_workspace` agent tool for remote shell and file operations.
 - Add remote `@` file and directory references in the composer.

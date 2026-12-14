@@ -1,12 +1,12 @@
 /**
- * dsh-remote-workspace - browser half.
+ * dsh-remote-dialog - browser half.
  *
  * Adds a "Remote workspace" flow to every directory-picking surface, lists
  * remote files and directories in the composer @ menu, and shows a small badge
- * in remote Sessions. All Host work goes through /api/remote-workspace.
+ * in remote Sessions. All Host work goes through /api/remote-dialog.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-remote-workspace',
+  id: 'dsh-remote-dialog',
   factory(require) {
     'use strict'
 
@@ -14,8 +14,8 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useState, useEffect, useRef, useCallback } = React
 
-    const NS = 'remoteWorkspace'
-    const API = '/api/remote-workspace'
+    const NS = 'remoteDialog'
+    const API = '/api/remote-dialog'
 
     const zh = {
       title: '添加远程工作区',
@@ -352,7 +352,7 @@ window.__ModuleLoader__.load({
           await api('remove', { method: 'POST', body: { workspaceId: workspace.id } })
           setSaved(current => current.filter(item => item.id !== workspace.id))
           // The Workspace registration is removed on the Host too; reload so
-          // the sidebar reflects the new remote-workspace list.
+          // the sidebar reflects the new remote-dialog list.
           setTimeout(() => window.location.reload(), 500)
         } catch (caught) {
           setError(caught.message || String(caught))
@@ -550,7 +550,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale', 'inputTriggers'],
       apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'remote-workspace: dictionaries')
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'remote-dialog: dictionaries')
         const t = ctx.locale.bind(NS)
 
         const holes = [
@@ -566,7 +566,7 @@ window.__ModuleLoader__.load({
         }
 
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-          name: 'conversation.composer.dock', id: 'remote-workspace-badge', order: 40,
+          name: 'conversation.composer.dock', id: 'remote-dialog-badge', order: 40,
         }, props => {
           const sessionId = props.sessionId || props.session?.sessionId
           return h(RemoteSessionBadge, { sessionId })
@@ -574,7 +574,7 @@ window.__ModuleLoader__.load({
 
         const source = {
           trigger: '@',
-          name: 'remote-workspace',
+          name: 'remote-dialog',
           order: 20,
           showGroupTitle: false,
           async candidates(session, request) {
@@ -604,7 +604,7 @@ window.__ModuleLoader__.load({
             if (directory && pick.action === 'drill') return { text: mention, continue: true }
             return {
               insert: {
-                source: 'remote-workspace',
+                source: 'remote-dialog',
                 ref: mention,
                 label: directory ? `${item.label.replace(/\/$/u, '')}/` : item.label,
                 appearance: directory ? 'folder' : 'file',
@@ -618,7 +618,7 @@ window.__ModuleLoader__.load({
             serialize(ref) { return Promise.resolve(ref) },
           },
         }
-        ctx.effect(() => ctx.inputTriggers.registerSource(source), 'remote-workspace: @ source')
+        ctx.effect(() => ctx.inputTriggers.registerSource(source), 'remote-dialog: @ source')
       },
     }
   },

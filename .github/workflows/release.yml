@@ -12,10 +12,6 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      # The requested registry name is owned by an unrelated package; see
-      # README. Set this to dsh-remote-workspace once that ownership changes.
-      NPM_PACKAGE_NAME: dsh-remote-workspace-zmang
     steps:
       - name: Checkout (SHA-256 repository)
         run: |
@@ -31,7 +27,6 @@ jobs:
       - run: npm test
       - run: npm run check
       - run: npm run build:zip
-      - run: node scripts/prepare-fallback-publish.mjs
       - run: npm publish --ignore-scripts --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -40,6 +35,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
-            "dist/dsh-remote-workspace-v1.0.0.zip" \
-            --title "dsh-remote-workspace ${GITHUB_REF_NAME}" \
+            "dist/dsh-remote-dialog-v1.0.0.zip" \
+            --title "dsh-remote-dialog ${GITHUB_REF_NAME}" \
             --notes-file CHANGELOG.md

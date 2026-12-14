@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Build dist/dsh-remote-workspace-v1.0.0.zip without external tools. */
+/** Build dist/dsh-remote-dialog-v1.0.0.zip without external tools. */
 
 import fs from 'node:fs'
 import path from 'node:path'

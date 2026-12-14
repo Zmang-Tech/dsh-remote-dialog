@@ -1,4 +1,4 @@
-# Remote workspace
+# dsh-remote-dialog
 
 Add a directory on an SSH machine as a DeepSeek Harness workspace. Project work
 runs on the remote machine; the conversation and its history remain in DSH.
@@ -8,7 +8,7 @@ runs on the remote machine; the conversation and its history remain in DSH.
 **Add a remote workspace.** The Add workspace action offers both remote and
 local directories; saved remote workspaces can be used or removed.
 
-![Add remote workspace dialog](../images/add-remote-workspace.png)
+![Add remote workspace dialog](../images/add-remote-dialog.png)
 
 **Remote workspace in the picker.** A remote workspace behaves like a local
 project in the workspace list; only its tool execution target differs.
@@ -38,7 +38,7 @@ host key. The setup password or private key is used only to install the plugin's
 generated public key; it is not stored.
 
 The plugin creates a local placeholder directory under
-`$DSH_HOME/remote-workspace/workspaces/<id>/`. The Workspace registry points at
+`$DSH_HOME/remote-dialog/workspaces/<id>/`. The Workspace registry points at
 that placeholder, while the Session's tool calls are routed by
 `remote_workspace` to the real remote directory.
 
@@ -75,7 +75,7 @@ local Sessions.
 After each `turn/end`, the local session artifact is copied to
 
 ```text
-<remote-workspace>/.dsh/sessions/<session-id>.jsonl.zstd
+<remote-directory>/.dsh/sessions/<session-id>.jsonl.zstd
 ```
 
 At DSH startup and when a remote workspace is added, the plugin reads this folder
@@ -88,11 +88,11 @@ workspace.
 
 | Item | Location |
 | --- | --- |
-| Workspace records | `$DSH_HOME/remote-workspace/workspaces.json` |
-| Generated private key | `$DSH_HOME/remote-workspace/keys/id_ed25519` |
-| Known hosts | `$DSH_HOME/remote-workspace/known_hosts` |
-| Local placeholders | `$DSH_HOME/remote-workspace/workspaces/<id>/` |
-| Session mirror (remote) | `<remote-workspace>/.dsh/` |
+| Workspace records | `$DSH_HOME/remote-dialog/workspaces.json` |
+| Generated private key | `$DSH_HOME/remote-dialog/keys/id_ed25519` |
+| Known hosts | `$DSH_HOME/remote-dialog/known_hosts` |
+| Local placeholders | `$DSH_HOME/remote-dialog/workspaces/<id>/` |
+| Session mirror (remote) | `<remote-directory>/.dsh/` |
 
 Passwords and key passphrases are not persisted. Removing a workspace from the
 plugin registry does not delete remote files, remote `.dsh` data, local

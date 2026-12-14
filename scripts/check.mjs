@@ -24,7 +24,7 @@ function readJson(file) {
 
 const pkg = readJson('package.json')
 if (pkg !== undefined) {
-  if (pkg.name !== 'dsh-remote-workspace') fail('package name must be dsh-remote-workspace')
+  if (pkg.name !== 'dsh-remote-dialog') fail('package name must be dsh-remote-dialog')
   if (pkg.version !== '1.0.0') fail('package version must be 1.0.0')
   if (pkg.author?.name !== 'Zmang-Tech') fail('package author must be Zmang-Tech')
   if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml') fail('bundle patch is missing')
@@ -69,8 +69,8 @@ const icon = fs.statSync(path.join(root, 'icon.svg'))
 if (icon.size > 256 * 1024) fail('icon.svg exceeds 256 KiB')
 
 if (failures.length > 0) {
-  console.error('dsh-remote-workspace check failed:')
+  console.error('dsh-remote-dialog check failed:')
   for (const message of failures) console.error(`- ${message}`)
   process.exit(1)
 }
-console.log('dsh-remote-workspace checks passed')
+console.log('dsh-remote-dialog checks passed')
