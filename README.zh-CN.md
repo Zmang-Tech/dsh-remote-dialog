@@ -42,9 +42,9 @@
 
 > **npm 包名说明。** npm 上的 `dsh-remote-workspace` 已被一个无关项目
 > （`graydovee`）占用，因此本版本无法用该精确名称发布。实际发布包名为
-> **`dsh-remote-workspace-zmang`**；源码包、zip 文件名、GitHub 仓库以及
-> 用户要求的插件名称仍为 `dsh-remote-workspace`。若以后取得精确名称，
-> 可直接用原包名发布本包。
+> **`dsh-remote-workspace-zmang`**（最新 `1.0.1`）；源码包、zip 文件名、
+> GitHub 仓库以及用户要求的插件名称仍为 `dsh-remote-workspace`。若以后取得
+> 精确名称，可直接用原包名发布本包。
 
 ### 从 npm 安装
 
