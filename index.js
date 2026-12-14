@@ -158,26 +158,39 @@ export async function apply(ctx) {
 
   // Restore workspace registrations and mirrored conversations before the
   // browser connects so the session list already contains remote Sessions.
-  const startup = (async () => {
-    try {
-      const entities = await ensureAllWorkspaceEntities(ctx, store, logger)
-      if (entities.size > 0) {
-        const results = await mirror.importAll(entities)
-        const imported = results.reduce((sum, item) => sum + (item.imported ?? 0), 0)
-        if (imported > 0) logger.info(`[remote-workspace] restored ${imported} remote conversation(s)`)
-        for (const result of results) {
-          if (result.error !== undefined) logger.warn?.(`[remote-workspace] restore for ${result.workspaceId}: ${result.error}`)
-        }
-      }
-    } catch (error) {
-      logger.warn?.(`[remote-workspace] startup restore failed: ${messageOf(error)}`)
+  // Workspace registry availability is asynchronous, so wait for its
+  // activation instead of sampling it during this plugin's own apply.
+  const startup = new Promise(resolve => {
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      resolve()
     }
-  })()
-  const startupDeadline = new Promise(resolve => {
-    const timer = setTimeout(resolve, 20000)
+    const timer = setTimeout(finish, 20000)
     timer.unref?.()
+    ctx.inject(['workspaceRegistry'], () => {
+      void (async () => {
+        try {
+          const entities = await ensureAllWorkspaceEntities(ctx, store, logger)
+          if (entities.size > 0) {
+            const results = await mirror.importAll(entities)
+            const imported = results.reduce((sum, item) => sum + (item.imported ?? 0), 0)
+            if (imported > 0) logger.info(`[remote-workspace] restored ${imported} remote conversation(s)`)
+            for (const result of results) {
+              if (result.error !== undefined) logger.warn?.(`[remote-workspace] restore for ${result.workspaceId}: ${result.error}`)
+            }
+          }
+        } catch (error) {
+          logger.warn?.(`[remote-workspace] startup restore failed: ${messageOf(error)}`)
+        } finally {
+          clearTimeout(timer)
+          finish()
+        }
+      })()
+    })
   })
-  await Promise.race([startup, startupDeadline])
+  await startup
 
   logger.info('[remote-workspace] host ready')
 }
