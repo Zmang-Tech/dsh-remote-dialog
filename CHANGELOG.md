@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+- Refresh the documentation screenshots: the current remote `@` menu capture
+  replaces the older workspace-picker image in the README and detail page.
+
 ## 1.1.2
 
 - Make the remote `@` menu behave like the shipped local one: a query with a

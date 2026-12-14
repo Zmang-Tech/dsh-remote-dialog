@@ -19,12 +19,13 @@
 连接并记录主机密钥指纹，支持浏览远程目录；已保存的远程工作区会列出 **使用** 和
 **移除** 操作。移除只删除工作区注册，不会删除远程文件或会话记录。
 
-### 工作区选择器中的远程工作区
+### 在输入框中引用远程文件
 
-![工作区选择器中的远程工作区](images/workspace-picker.png)
+![远程工作区 `@` 菜单](images/remote-mentions.png)
 
-远程工作区会与本地项目一起显示在工作区选择器中。在其中新建会话后，对话流程与本地
-工作区一致，但 Agent 的命令和文件操作都发生在远程主机上。
+在远程会话的输入框中输入 `@` 即可打开远程分组：行按“文件”分组列出远程工作区的文件和
+目录，交互与本地引用一致——目录可用 Tab 或行末箭头下钻，并显示回到工作区根的面包屑；
+选中后以绝对 `@path` 引用发送。远程工作区同样会与本地项目一起显示在工作区选择器中。
 
 ### 插件详情页
 
@@ -153,7 +154,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.2.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.3.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

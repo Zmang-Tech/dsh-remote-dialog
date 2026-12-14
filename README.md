@@ -24,13 +24,15 @@ workspaces are listed with **Use** and **Remove** actions. Removing a remote
 workspace deletes only the workspace registration; remote files and conversation
 logs are retained.
 
-### Remote workspaces in the picker
+### Remote files in the composer
 
-![Workspace picker with a remote workspace](images/workspace-picker.png)
+![Remote @ menu listing files from a remote workspace](images/remote-mentions.png)
 
-The remote workspace appears in the workspace picker next to local projects.
-Starting a new Session there keeps the usual DSH conversation workflow, while
-the agent executes commands and file operations on the remote host.
+In a remote Session, type `@` to open the remote group. Rows list the remote
+workspace's files and folders with the same interaction as local mentions:
+folders drill down with Tab or the row chevron (with a breadcrumb back to the
+workspace root), and picks are sent as absolute `@path` references. The remote
+workspace itself appears in the picker next to local projects.
 
 ### Plugin detail
 
@@ -183,7 +185,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.2.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.3.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

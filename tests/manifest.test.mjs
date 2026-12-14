@@ -9,7 +9,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 test('manifest carries the requested identity and entry points', () => {
   assert.equal(pkg.name, 'dsh-remote-dialog')
-  assert.equal(pkg.version, '1.1.2')
+  assert.equal(pkg.version, '1.1.3')
   assert.equal(pkg.author.name, 'Zmang-Tech')
   assert.equal(pkg.license, 'Apache-2.0')
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
@@ -56,7 +56,7 @@ test('mandatory bilingual documentation is present', () => {
 test('documentation screenshots exist and are PNG images', () => {
   const screenshots = [
     'images/add-remote-dialog.png',
-    'images/workspace-picker.png',
+    'images/remote-mentions.png',
     'images/plugin-detail.png',
   ]
   for (const file of screenshots) {
