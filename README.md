@@ -52,8 +52,10 @@ enable switch. The detail page is generated from the package documentation.
   `apply_patch`, `glob`, `grep`, `bash`, and `pwsh` tools are denied with a clear
   message, so the agent cannot silently operate on the local placeholder path.
 - **Remote `@` mentions**: the composer `@` menu lists files and folders from the
-  current remote workspace. Picked references are sent as absolute `@path` text
-  for the remote machine; folders support drill-down.
+  current remote workspace with the same interaction as local mentions: rows show
+  the entry name and its parent directory, a folder row drills into the next level
+  (Tab or the row chevron, with a breadcrumb header), and picked references are
+  sent as absolute `@path` text for the remote machine.
 - **Remote conversation logs**: after each completed turn the local session log is
   mirrored to `<remote>/.dsh/sessions/`. On startup and when a workspace is added,
   mirrored logs are imported into the local session store, so the conversations
@@ -181,7 +183,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.1.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.2.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

@@ -43,8 +43,9 @@ Markdown 文档生成。
 - **正确的工具路由**：远程会话中，本地的 `read`、`write`、`edit`、`apply_patch`、
   `glob`、`grep`、`bash`、`pwsh` 工具会被明确拒绝并提示改用 `remote_workspace`，
   避免 Agent 误操作本地占位目录。
-- **远程 `@` 引用**：输入框的 `@` 菜单会列出当前远程工作区的文件和目录。选中后以绝对
-  `@path` 文本发送给远程机器；目录支持继续下钻。
+- **远程 `@` 引用**：输入框的 `@` 菜单会列出当前远程工作区的文件和目录，交互与本地一致：
+  行名显示条目名、说明显示其父目录；目录行可用 Tab 或行末箭头继续下钻（带面包屑导航），
+  选中后以绝对 `@path` 文本发送给远程机器。
 - **远程会话记录**：每轮对话结束后，本地会话日志会镜像到
   `<远程>/.dsh/sessions/`。插件启动和添加工作区时，会把 `.dsh` 中缺少的会话导入本地
   会话存储，从而在远程工作区下重新看到历史对话。
@@ -152,7 +153,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.1.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.2.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

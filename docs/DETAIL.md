@@ -70,10 +70,13 @@ The local `read`, `write`, `edit`, `apply_patch`, `glob`, `grep`, `bash`, and
 
 ## Mention remote files
 
-In a remote Session, type `@` and choose an entry from the remote group. A pick
-inserts an atomic reference whose sent form is an absolute `@path`. Folder rows
-have a drill action. The standard local `@` file source remains available for
-local Sessions.
+In a remote Session, type `@` and choose an entry from the remote group. The
+menu follows the shipped local semantics: a query with a slash lists that
+directory (rows show the entry name and its parent directory; a drilled listing
+shows a breadcrumb) while a slashless query searches the workspace. Folder rows
+drill into the next level with Tab or the row chevron, and a settled pick
+inserts an atomic reference whose sent form is an absolute `@path`. The standard
+local `@` file source remains available for local Sessions.
 
 ## Conversation mirror
 

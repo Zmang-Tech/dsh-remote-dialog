@@ -60,6 +60,7 @@ window.__ModuleLoader__.load({
       close: '关闭',
       dirsFirst: '文件夹',
       files: '文件',
+      crumbRoot: '工作区',
       sessionRemote: '远程工作区',
       chooseLocalPath: '本机目录路径',
       localPathHint: '输入本机绝对路径，或点击“浏览”使用系统目录选择器。',
@@ -112,6 +113,7 @@ window.__ModuleLoader__.load({
       close: 'Close',
       dirsFirst: 'Folders',
       files: 'Files',
+      crumbRoot: 'Workspace',
       sessionRemote: 'Remote workspace',
       chooseLocalPath: 'Local directory path',
       localPathHint: 'Type an absolute local path, or press Browse to use the system picker.',
@@ -244,12 +246,30 @@ window.__ModuleLoader__.load({
       throw lastError
     }
 
-    /** Format one remote absolute path as an @ mention. */
-    function mentionOf(remotePath, directory) {
-      const path = String(remotePath || '')
-      const withSlash = directory && !path.endsWith('/') ? `${path}/` : path
-      if (/[\s"'`]/u.test(withSlash)) return `@"${withSlash.replace(/"/g, '\\"')}"`
-      return `@${withSlash}`
+    /** Format one path with the shared @ mention grammar (the local source uses the same spelling). */
+    function mentionText(remotePath, directory) {
+      const raw = String(remotePath || '')
+      if (raw === '') return undefined
+      const target = directory ? `${raw.replace(/\/+$/u, '')}/` : raw
+      if (target === '' || target === '/') return '@'
+      if (/[\u0000-\u001f\u007f-\u009f"]/u.test(target)) return undefined
+      if (!/\s/u.test(target)) return `@${target}`
+      return directory ? `@"${target}` : `@"${target}"`
+    }
+
+    /** Split one candidate path into the row name and the directory it lives in. */
+    function pathParts(relativePath) {
+      const path = String(relativePath || '')
+      const slash = path.lastIndexOf('/')
+      return { name: slash < 0 ? path : path.slice(slash + 1), parent: slash < 0 ? '' : path.slice(0, slash) }
+    }
+
+    /** Join a workspace root and one candidate's relative path. */
+    function absoluteMentionPath(rootPath, relativePath) {
+      const base = String(rootPath || '').replace(/\/+$/u, '')
+      const relative = String(relativePath || '').replace(/^\/+/u, '')
+      if (relative === '') return base === '' ? '/' : base
+      return base === '' ? `/${relative}` : `${base}/${relative}`
     }
 
     /** Resolve one listing entry's absolute path from the browsed directory. */
@@ -678,31 +698,72 @@ window.__ModuleLoader__.load({
             )
             const payload = await response.json().catch(() => null)
             if (payload?.ok !== true) return []
+            const workspaceRoot = typeof payload.value?.workspace?.root === 'string' ? payload.value.workspace.root : ''
             const items = Array.isArray(payload.value?.items) ? payload.value.items : []
-            return items.map(item => ({
-              name: item.path,
-              label: item.label,
-              description: item.description,
-              section: t('sessionRemote'),
-              icon: item.kind === 'directory' ? 'folder' : 'file',
-              value: JSON.stringify(item),
-              drill: item.kind === 'directory',
-            }))
+            // Local rows name the entry and describe its parent; a drilled listing
+            // has the breadcrumb for that context, so it drops the duplicate.
+            const withLocation = !(request.drilled === true && request.query.includes('/'))
+            const rows = []
+            for (const item of items) {
+              if (typeof item?.path !== 'string' || item.path === '') continue
+              const directory = item.kind === 'directory'
+              const relative = item.path.replace(/^\/+/u, '')
+              const mention = mentionText(relative, directory)
+              if (mention === undefined) continue
+              const parts = pathParts(relative)
+              if (parts.name === '') continue
+              rows.push({
+                name: `${parts.name}${directory ? '/' : ''}`,
+                ...(withLocation && parts.parent !== '' ? { description: parts.parent } : {}),
+                icon: directory ? 'folder' : 'file',
+                section: t('files'),
+                value: JSON.stringify({ path: relative, kind: directory ? 'directory' : 'file', root: workspaceRoot }),
+                ...(directory ? { drill: true } : {}),
+              })
+            }
+            return rows
+          },
+          header(session, request) {
+            if (request.drilled !== true) return undefined
+            const query = String(request.query || '').replace(/^\/+/u, '')
+            const slash = query.lastIndexOf('/')
+            if (slash < 0) return undefined
+            const segments = query.slice(0, slash).split('/').filter(segment => segment !== '')
+            const crumbValue = statePath => JSON.stringify({ path: statePath, kind: 'directory', root: '' })
+            const crumbs = [{ label: t('crumbRoot'), value: crumbValue('') }]
+            let prefix = ''
+            for (const [index, segment] of segments.entries()) {
+              prefix = `${prefix}${segment}/`
+              crumbs.push({
+                label: segment,
+                value: crumbValue(prefix),
+                ...(index === segments.length - 1 ? { current: true } : {}),
+              })
+            }
+            return crumbs
           },
           onPick(pick) {
             let item
             try { item = JSON.parse(pick.candidate.value || '{}') } catch { return undefined }
-            if (typeof item.path !== 'string' || item.path === '') return undefined
+            const relative = typeof item.path === 'string' ? item.path.replace(/^\/+/u, '') : ''
             const directory = item.kind === 'directory'
-            const mention = mentionOf(item.path, directory)
-            if (directory && pick.action === 'drill') return { text: mention, continue: true }
+            if (relative === '') return pick.action === 'drill' ? { text: '@', continue: true } : undefined
+            if (directory && pick.action === 'drill') {
+              const text = mentionText(relative, true)
+              return text === undefined ? undefined : { text, continue: true }
+            }
+            const rootPath = typeof item.root === 'string' ? item.root : ''
+            const absolute = absoluteMentionPath(rootPath, relative)
+            const ref = mentionText(absolute, directory)
+            if (ref === undefined) return undefined
+            const parts = pathParts(relative)
             return {
               insert: {
                 source: 'remote-dialog',
-                ref: mention,
-                label: directory ? `${item.label.replace(/\/$/u, '')}/` : item.label,
+                ref,
+                label: directory ? `${parts.name}/` : parts.name,
                 appearance: directory ? 'folder' : 'file',
-                clipboardText: mention,
+                clipboardText: ref,
               },
             }
           },

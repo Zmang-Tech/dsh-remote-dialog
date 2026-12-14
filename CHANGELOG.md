@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.2
+
+- Make the remote `@` menu behave like the shipped local one: a query with a
+  slash lists that remote directory (so Tab / chevron drill-down keeps listing
+  the next level instead of closing), a slashless query searches the workspace,
+  and candidate paths are relative to the remote workspace root.
+- Rows now show the entry name with its parent directory as the description, are
+  grouped under the Files heading, and drilled listings carry a breadcrumb header
+  with a clickable root.
+- Keep the shared mention grammar: drilled folders insert relative `@dir/` text
+  (quoted when the path has spaces), while a settled pick inserts an atomic
+  reference sent as an absolute remote `@path`.
+- Rank candidates with the shipped local tiers and cap results at the shipped
+  default; drop hidden entries and the same excluded directories as local search.
+
 ## 1.1.1
 
 - Fix the remote directory browser ignoring every pick: the Host listing
