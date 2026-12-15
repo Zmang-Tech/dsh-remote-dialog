@@ -165,6 +165,23 @@ The plugin writes `<remote>/.dsh/` with:
 - File uploads and attachments are not automatically copied to the remote host.
   Use `remote_workspace action=write` or `action=exec` for transfer operations.
 
+## Troubleshooting
+
+- **Remote actions fail right after updating the plugin** with
+  `plugin-internal-error` or `ssh-module-invalid`: the DSH host process kept an
+  invalid `ssh2` binding from the hot reload. The plugin resolves `ssh2`
+  defensively (wrapped ESM defaults and a CommonJS fallback) and refuses
+  activation with that message instead of failing every action; restart DSH to
+  reload the plugin cleanly if the self-check reports it.
+- `remote_workspace action=status` includes `ssh: { "ok": true }` when the SSH
+  client module is healthy. Locally failing operations are reported as
+  `plugin-internal-error` with the original error name and a restart hint, while
+  network, authentication, host-key and SFTP problems keep their own codes
+  (`ssh-auth-failed`, `ssh-unreachable`, `ssh-timeout`, `sftp-failed`, ...).
+- Reloading the plugin closes pooled SSH connections and marks the old pool
+  stale; a request still running on the previous generation fails with
+  `plugin-reloaded` and can simply be retried.
+
 ## Configuration
 
 The plugin currently has no user-editable Host config. Runtime defaults:
@@ -185,7 +202,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.3.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.4.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

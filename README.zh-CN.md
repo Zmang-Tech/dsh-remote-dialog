@@ -134,6 +134,19 @@ npm install
 - 附件和图片不会自动上传到远程主机；请使用 `remote_workspace action=write` 或
   `action=exec` 传输文件。
 
+## 故障排查
+
+- **更新插件后所有远程操作立刻失败**并提示 `plugin-internal-error` 或
+  `ssh-module-invalid`：说明 DSH 宿主进程在热更新后持有失效的 `ssh2` 模块绑定。
+  插件会兼容多种 ESM/CJS 包装并回退到 CommonJS 加载；若自检仍无法初始化，会在激活时
+  直接报错而不是把每个操作都变成 `SSH operation failed`，此时重启 DSH 即可干净重载。
+- `remote_workspace action=status` 会返回 `ssh: { "ok": true }` 表示 SSH 客户端模块正常；
+  本地编程错误以 `plugin-internal-error` 返回（带原始错误名与重启提示），网络/认证/主机
+  密钥/SFTP 问题仍保持各自错误码（`ssh-auth-failed`、`ssh-unreachable`、`ssh-timeout`、
+  `sftp-failed` 等）。
+- 插件重载时会关闭连接池并把旧实例标记为失效；仍在旧实例上执行的请求会返回
+  `plugin-reloaded`，重试即可。
+
 ## 配置
 
 当前没有用户可编辑的 Host 配置。运行时默认值：
@@ -154,7 +167,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.3.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.4.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

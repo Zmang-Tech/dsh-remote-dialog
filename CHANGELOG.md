@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.4
+
+- Resolve the ssh2 `Client` constructor across ESM/CJS wrapper shapes (nested
+  default namespaces) with a `createRequire('ssh2')` fallback, fixing
+  `TypeError: Client is not a constructor` after a plugin hot reload in the DSH
+  host process.
+- Check `new Client()` during activation and fail the plugin with
+  `ssh-module-invalid` ("Restart DSH…") instead of letting every remote action
+  fail later as a generic SSH error.
+- Report local programming failures as `plugin-internal-error` with the original
+  error name, code and logged stack, while network, authentication, host-key and
+  SFTP errors keep their existing codes.
+- Make pool disposal idempotent and mark a reloaded pool stale: in-flight calls
+  from the old plugin instance fail with `plugin-reloaded`, pooled connections
+  are closed and counted in the log, and `remote_workspace action=status`
+  reports the SSH runtime health.
+
 ## 1.1.3
 
 - Refresh the documentation screenshots: the current remote `@` menu capture

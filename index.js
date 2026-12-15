@@ -1,10 +1,10 @@
 /** Host half of dsh-remote-dialog. */
 
-import { messageOf } from './lib/util.js'
+import { RemoteWorkspaceError, messageOf } from './lib/util.js'
 import {
   RemoteWorkspaceStore, displayTitle, resolveDataDir, resolveSessionsRoot,
 } from './lib/store.js'
-import { SshPool } from './lib/ssh.js'
+import { SshPool, sshRuntimeStatus } from './lib/ssh.js'
 import { SessionMirror } from './lib/remote-sessions.js'
 import { createHandlers } from './lib/routes.js'
 import { createRemoteWorkspaceTool } from './lib/tools.js'
@@ -60,6 +60,16 @@ export async function apply(ctx) {
   await store.load()
   logger.info(`[remote-dialog] data directory: ${dataDir}`)
   logger.info(`[remote-dialog] ${store.list().length} remote workspace(s)`)
+
+  // A plugin hot reload can leave the host process with a dangling ssh2 module
+  // binding. Checking here fails activation with a clear, actionable message
+  // instead of letting every remote action fail later as `SSH operation failed`.
+  const sshRuntime = sshRuntimeStatus()
+  if (!sshRuntime.ok) {
+    logger.error(`[remote-dialog] ${sshRuntime.message}${sshRuntime.stack === undefined ? '' : `\n${sshRuntime.stack}`}`)
+    throw new RemoteWorkspaceError('ssh-module-invalid', sshRuntime.message, { status: 503 })
+  }
+  logger.debug('[remote-dialog] ssh2 client ready')
 
   const ssh = new SshPool({ store, logger })
   const mirror = new SessionMirror({ ctx, store, ssh, logger, sessionsRoot })
@@ -154,6 +164,7 @@ export async function apply(ctx) {
     for (const timer of syncTimers.values()) clearTimeout(timer)
     syncTimers.clear()
     ssh.dispose()
+    logger.info('[remote-dialog] host stopped; SSH transport disposed')
   }, 'remote-dialog: transport disposal')
 
   // Restore workspace registrations and mirrored conversations after this

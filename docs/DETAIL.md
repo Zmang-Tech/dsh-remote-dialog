@@ -116,6 +116,22 @@ conversation logs, or the local placeholder.
 - Existing local sessions are never overwritten by an import.
 - Attachments are not uploaded automatically.
 
+## Troubleshooting
+
+A plugin reload replaces the Host module while DSH keeps running. If the fresh
+module received a wrapped `ssh2` namespace, `new Client()` would throw
+`TypeError: Client is not a constructor` and every remote action would look like
+an SSH failure. The Host resolves `Client` across the CJS namespace and nested
+ESM default wrappers, falls back to `createRequire('ssh2')`, and checks
+`new Client()` during activation: an unusable module fails plugin activation
+with `ssh-module-invalid` (restart DSH to reload). At runtime, programming
+failures surface as `plugin-internal-error` with the original error name and
+stack logged, while network, authentication, host-key and SFTP conditions keep
+their own codes. `remote_workspace action=status` includes `ssh: { ok: true }`
+when the client runtime is healthy; disposing the plugin closes pooled SSH
+connections and marks the old pool stale, so a request still running on the
+previous generation fails with `plugin-reloaded` instead of reconnecting.
+
 ## Verify
 
 1. Install and reload the Web UI.
