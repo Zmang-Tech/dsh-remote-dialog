@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.9
+
+- Fix the remaining in-place install/update activation failure: while pnpm swaps
+  `node_modules`, Node can cache a partially initialized `ssh2` module whose
+  `Client` export is an object rather than the constructor. `resolveSshClient`
+  now detects that shape, purges the ssh2 CommonJS cache entries and reloads
+  ssh2 before giving up, and the activation self-check retries for up to about
+  10 seconds so a finished install ends with the plugin active.
+- Resolution diagnostics now also report the `Client` export type
+  (`import=object[...] client=object`) and both load attempts.
+
 ## 1.1.8
 
 - Extend the activation ssh2 self-check retry window to about 10 seconds so an

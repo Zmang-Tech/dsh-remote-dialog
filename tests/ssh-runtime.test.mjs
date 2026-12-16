@@ -42,6 +42,29 @@ test('resolveSshClient returns undefined when no shape yields a constructor', ()
   assert.equal(resolveSshClient(deep, () => ({})), undefined)
 })
 
+test('resolveSshClient reloads ssh2 after a partially cached module', () => {
+  let calls = 0
+  const Client = resolveSshClient({ Client: {} }, () => {
+    calls += 1
+    return calls === 1 ? { Client: {} } : { Client: FakeClient }
+  })
+  assert.equal(Client, FakeClient)
+  assert.equal(calls, 2)
+})
+
+test('resolveSshClient reports both attempts when the reloaded module has no constructor', () => {
+  let calls = 0
+  const notes = []
+  const result = resolveSshClient({}, () => {
+    calls += 1
+    return { Client: {} }
+  }, notes)
+  assert.equal(result, undefined)
+  assert.equal(calls, 2)
+  assert.ok(notes.some(line => line.startsWith('require=')))
+  assert.ok(notes.some(line => line.startsWith('require after cache purge=')))
+})
+
 test('requireSshClient throws an actionable ssh-module-invalid error', () => {
   assert.throws(() => requireSshClient({}, () => ({})), (error) => {
     assert.ok(error instanceof RemoteWorkspaceError)
