@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.5
+
+- Fix a host-process crash when the remote SSH connection drops during a
+  connection attempt or handshake: ssh2 emits a fatal `protocol` error
+  ("Connection lost before handshake") on socket close, and a second error used to
+  become an uncaught exception. Every client now keeps a permanent `error`
+  listener; SFTP/channel streams are guarded too.
+- Add an SSH connection lifecycle: when a pooled connection closes or errors
+  unexpectedly, the active Session (including subagents) attached to that remote
+  workspace is interrupted immediately (`agent.cancel`, queued inbox kept), and
+  in-flight `exec`/SFTP calls reject instead of hanging.
+- Retry the connection automatically for up to 10 seconds, then report the
+  workspace `disconnected`; a conversation notice (composer dock) shows progress,
+  then "Remote connection lost. Please reconnect." with a **Reconnect** button
+  backed by `GET /api/remote-dialog/connection` and
+  `POST /api/remote-dialog/reconnect`. A successful reconnect clears the notice
+  and briefly shows "Remote connection restored".
+- Add unit tests for the supervisor, transport-loss crash paths, exec loss and the
+  new routes; document recovery in README, README.zh-CN and DETAIL.
+
 ## 1.1.4
 
 - Resolve the ssh2 `Client` constructor across ESM/CJS wrapper shapes (nested

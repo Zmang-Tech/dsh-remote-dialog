@@ -5,6 +5,7 @@ import {
   RemoteWorkspaceStore, displayTitle, resolveDataDir, resolveSessionsRoot,
 } from './lib/store.js'
 import { SshPool, sshRuntimeStatus } from './lib/ssh.js'
+import { ConnectionSupervisor } from './lib/connection-supervisor.js'
 import { SessionMirror } from './lib/remote-sessions.js'
 import { createHandlers } from './lib/routes.js'
 import { createRemoteWorkspaceTool } from './lib/tools.js'
@@ -72,8 +73,13 @@ export async function apply(ctx) {
   logger.debug('[remote-dialog] ssh2 client ready')
 
   const ssh = new SshPool({ store, logger })
+  const monitor = new ConnectionSupervisor({ ctx, store, ssh, logger })
+  ssh.setLifecycle({
+    onConnectionLost: (workspace, error) => monitor.connectionLost(workspace, error),
+    onConnected: workspace => monitor.noteConnected(workspace),
+  })
   const mirror = new SessionMirror({ ctx, store, ssh, logger, sessionsRoot })
-  const handlers = createHandlers({ ctx, store, ssh, mirror, logger })
+  const handlers = createHandlers({ ctx, store, ssh, mirror, logger, monitor })
 
   // Browser routes belong to this plugin's effect lifetime.
   ctx.effect(() => {
@@ -163,6 +169,7 @@ export async function apply(ctx) {
   ctx.effect(() => () => {
     for (const timer of syncTimers.values()) clearTimeout(timer)
     syncTimers.clear()
+    monitor.dispose()
     ssh.dispose()
     logger.info('[remote-dialog] host stopped; SSH transport disposed')
   }, 'remote-dialog: transport disposal')

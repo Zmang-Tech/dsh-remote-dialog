@@ -69,6 +69,15 @@ window.__ModuleLoader__.load({
       retry: '重试',
       addAnother: '再添加一个',
       removeConfirm: '从工作区列表移除这个远程工作区？远程文件和已保存的会话不会被删除。',
+      connectionLost: '远程连接已断开',
+      reconnecting: '远程连接已断开，正在重新连接…',
+      reconnectAutoHint: '（最多尝试 10 秒）',
+      reconnectRequired: '远程连接已断开，请重新链接',
+      reconnectInterrupted: '当前执行已中断，重新链接后请重新发送消息。',
+      reconnect: '重新链接',
+      reconnectInProgress: '正在重新链接…',
+      reconnectFailed: '手动重新链接失败：',
+      reconnected: '远程连接已重新链接',
     }
     const en = {
       title: 'Add remote workspace',
@@ -122,6 +131,15 @@ window.__ModuleLoader__.load({
       retry: 'Retry',
       addAnother: 'Add another',
       removeConfirm: 'Remove this remote workspace from the workspace list? Remote files and saved conversations are not deleted.',
+      connectionLost: 'Remote connection lost',
+      reconnecting: 'Remote connection lost. Reconnecting…',
+      reconnectAutoHint: ' (trying for up to 10 seconds)',
+      reconnectRequired: 'Remote connection lost. Please reconnect.',
+      reconnectInterrupted: 'The running execution was interrupted. Resend your message after reconnecting.',
+      reconnect: 'Reconnect',
+      reconnectInProgress: 'Reconnecting…',
+      reconnectFailed: 'Manual reconnect failed: ',
+      reconnected: 'Remote connection restored',
     }
 
     /** CSS values kept local so the dialog inherits the host theme. */
@@ -647,6 +665,131 @@ window.__ModuleLoader__.load({
       }, h('span', { 'aria-hidden': true }, '⇄'), h('span', null, `remote: ${info.remotePath}`))
     }
 
+    /**
+     * Banner in the conversation composer for a lost remote SSH connection.
+     * While the Host retries it shows the reconnect attempt; when the 10 second
+     * window fails it offers a manual "Reconnect" button.
+     */
+    function RemoteConnectionNotice({ sessionId, t }) {
+      const [connection, setConnection] = useState(null)
+      const [workspace, setWorkspace] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [failure, setFailure] = useState(null)
+      const [showRestored, setShowRestored] = useState(false)
+      const previousStatus = useRef('connected')
+      const restoredTimer = useRef(null)
+      const timer = useRef(null)
+      const cancelled = useRef(false)
+
+      useEffect(() => {
+        cancelled.current = false
+        if (sessionId === undefined || sessionId === null || sessionId === '') return () => { cancelled.current = true }
+        const schedule = delay => {
+          if (cancelled.current) return
+          timer.current = setTimeout(poll, delay)
+        }
+        async function poll() {
+          if (cancelled.current) return
+          try {
+            const payload = await api(`connection?sessionId=${encodeURIComponent(sessionId)}`)
+            if (cancelled.current) return
+            setWorkspace(payload.workspace || null)
+            const next = payload.connection || null
+            if (next === null) {
+              setConnection(null)
+              return
+            }
+            const prior = previousStatus.current
+            if (prior !== 'connected' && next.status === 'connected') {
+              setShowRestored(true)
+              if (restoredTimer.current !== null) clearTimeout(restoredTimer.current)
+              restoredTimer.current = setTimeout(() => setShowRestored(false), 5000)
+            } else if (next.status !== 'connected') {
+              setShowRestored(false)
+            }
+            previousStatus.current = next.status
+            setConnection(next)
+            if (next.status === 'connected') setFailure(null)
+          } catch {
+            // Keep the last known state; a Host restart clears the notice.
+          } finally {
+            const status = previousStatus.current
+            schedule(status === 'connected' ? 2500 : 1000)
+          }
+        }
+        poll()
+        return () => {
+          cancelled.current = true
+          if (timer.current !== null) clearTimeout(timer.current)
+          if (restoredTimer.current !== null) clearTimeout(restoredTimer.current)
+        }
+      }, [sessionId])
+
+      async function reconnect() {
+        if (busy) return
+        setBusy(true)
+        setFailure(null)
+        try {
+          const payload = await api('reconnect', { method: 'POST', body: { sessionId } })
+          const next = payload.connection || null
+          if (next !== null) {
+            setConnection(next)
+            previousStatus.current = next.status
+            if (next.status === 'connected') {
+              setShowRestored(true)
+              if (restoredTimer.current !== null) clearTimeout(restoredTimer.current)
+              restoredTimer.current = setTimeout(() => setShowRestored(false), 5000)
+            } else if (next.error?.message) {
+              setFailure(`${t('reconnectFailed')}${next.error.message}`)
+            }
+          }
+        } catch (error) {
+          setFailure(`${t('reconnectFailed')}${error?.message || String(error)}`)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      if (workspace === null || connection === null) return null
+      const base = {
+        display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+        margin: '8px auto 0', padding: '8px 12px', borderRadius: 10, fontSize: 12.5, lineHeight: 1.45,
+        width: '100%', boxSizing: 'border-box',
+      }
+      if (connection.status === 'connected') {
+        if (!showRestored) return null
+        return h('div', { style: { ...base, border: '1px solid rgba(40,180,100,.42)', background: 'rgba(40,180,100,.12)', color: 'var(--dsw-alias-text-primary, #f4f4f4)' }, role: 'status' },
+          h('span', { 'aria-hidden': true }, '✓'),
+          h('span', null, t('reconnected')),
+        )
+      }
+      if (busy || connection.status === 'reconnecting') {
+        return h('div', { style: { ...base, border: '1px solid rgba(245,166,35,.45)', background: 'rgba(245,166,35,.12)', color: 'var(--dsw-alias-text-primary, #f4f4f4)' }, role: 'status' },
+          h('span', { 'aria-hidden': true }, '⟳'),
+          h('span', { style: { flex: '1 1 auto' } }, busy ? t('reconnectInProgress') : `${t('reconnecting')}${t('reconnectAutoHint')}`),
+          h('span', { style: { color: 'var(--dsw-alias-text-secondary, #aaa)', fontSize: 11.5 } }, t('reconnectInterrupted')),
+        )
+      }
+      return h('div', { style: { ...base, border: '1px solid rgba(220,60,60,.45)', background: 'rgba(220,60,60,.12)', color: 'var(--dsw-alias-text-primary, #f4f4f4)' }, role: 'alert' },
+        h('span', { 'aria-hidden': true }, '⚠'),
+        h('div', { style: { flex: '1 1 220px', minWidth: 0 } },
+          h('div', { style: { fontWeight: 600 } }, t('reconnectRequired')),
+          h('div', { style: { color: 'var(--dsw-alias-text-secondary, #aaa)', fontSize: 11.5, marginTop: 2 } }, t('reconnectInterrupted')),
+          failure === null ? null : h('div', { style: { color: '#ff9f9f', fontSize: 11.5, marginTop: 2, whiteSpace: 'pre-wrap' } }, failure),
+        ),
+        h('button', {
+          type: 'button',
+          onClick: reconnect,
+          disabled: busy,
+          style: {
+            padding: '6px 13px', borderRadius: 7, border: '1px solid transparent',
+            background: 'var(--dsw-alias-accent, #4d7cfe)', color: '#fff', font: 'inherit',
+            cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.7 : 1, whiteSpace: 'nowrap',
+          },
+        }, t('reconnect')),
+      )
+    }
+
     return {
       inject: ['slots', 'locale', 'inputTriggers'],
       apply(ctx) {
@@ -676,12 +819,32 @@ window.__ModuleLoader__.load({
         }
 
         try {
-          ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-            name: 'conversation.composer.dock', id: 'remote-dialog-badge', order: 40,
-          }, props => {
-            const sessionId = props.sessionId || props.session?.sessionId
-            return h(RemoteSessionBadge, { sessionId })
-          })), 'remote-dialog: composer badge')
+          ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => {
+            const registrations = [
+              ctx.slots.register({
+                name: 'conversation.composer.dock', id: 'remote-dialog-badge', order: 40,
+              }, props => {
+                const sessionId = props.sessionId || props.session?.sessionId
+                return h(RemoteSessionBadge, { sessionId })
+              }),
+              ctx.slots.register({
+                name: 'conversation.composer.dock', id: 'remote-dialog-connection', order: 30,
+              }, props => {
+                const sessionId = props.sessionId || props.session?.sessionId
+                return h(RemoteConnectionNotice, { sessionId, t })
+              }),
+            ]
+            return () => {
+              for (const registration of registrations) {
+                try {
+                  if (typeof registration === 'function') registration()
+                  else registration?.dispose?.()
+                } catch {
+                  // ignore conflicting teardown
+                }
+              }
+            }
+          }), 'remote-dialog: composer badge and connection notice')
         } catch (caught) {
           console.warn('remote-dialog: cannot occupy conversation.composer.dock:', caught)
         }

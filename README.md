@@ -62,6 +62,12 @@ enable switch. The detail page is generated from the package documentation.
   mirrored to `<remote>/.dsh/sessions/`. On startup and when a workspace is added,
   mirrored logs are imported into the local session store, so the conversations
   appear under the remote workspace again.
+- **Connection-loss recovery**: if the SSH transport drops while a Session is
+  running, the plugin immediately interrupts the active Session (including
+  subagents), retries the connection for up to 10 seconds, and otherwise shows a
+  conversation banner ("Remote connection lost. Please reconnect.") with a
+  **Reconnect** button. SSH transport errors no longer crash the DSH host
+  process.
 - **Passwords are never stored**: setup uses the password (or existing key) once
   to install the plugin's generated Ed25519 public key; later connections use that
   key. The private key stays in the DSH profile data directory.
@@ -181,6 +187,12 @@ The plugin writes `<remote>/.dsh/` with:
 - Reloading the plugin closes pooled SSH connections and marks the old pool
   stale; a request still running on the previous generation fails with
   `plugin-reloaded` and can simply be retried.
+- **The remote host dies while a Session is running**: DSH no longer crashes on
+  the ssh2 transport error. The active Session (and its subagents) is interrupted
+  immediately, the connection is retried for up to 10 seconds, and the
+  conversation shows a notice: first "Reconnecting…", then "Remote connection
+  lost. Please reconnect." with a **Reconnect** button. After reconnecting,
+  resend the message that was interrupted.
 
 ## Configuration
 
@@ -202,7 +214,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.4.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.5.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

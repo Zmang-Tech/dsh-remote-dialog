@@ -108,6 +108,34 @@ Passwords and key passphrases are not persisted. Removing a workspace from the
 plugin registry does not delete remote files, remote `.dsh` data, local
 conversation logs, or the local placeholder.
 
+## Connection loss recovery
+
+Every pooled ssh2 client keeps a permanent `error` listener from construction.
+Without it, a host that dies during a handshake emits a fatal `protocol` error
+("Connection lost before handshake") from the socket-close handler, which used to
+surface as an uncaught exception and terminate the DSH host process.
+
+When the transport closes or errors unexpectedly, the pool reports the loss once
+and the `ConnectionSupervisor`:
+
+1. marks the workspace `reconnecting` and immediately cancels every running
+   Agent (root Session and subagents) whose Session `cwd` maps to that remote
+   workspace, keeping queued inbox work;
+2. retries `ensure()` with short connect timeouts for up to 10 seconds, with
+   growing delays;
+3. on success marks the workspace `connected` (`restoredAt` recorded); on
+   failure marks it `disconnected` with the last error.
+
+In-flight `exec` and SFTP operations reject as soon as the client closes, so the
+interrupted turn does not wait for a dead socket. The conversation composer
+(`conversation.composer.dock`) polls
+`GET /api/remote-dialog/connection?sessionId=…`: while reconnecting it shows a
+progress notice, and after the 10 second window it shows
+"Remote connection lost. Please reconnect." with a **Reconnect** button that
+calls `POST /api/remote-dialog/reconnect` for another 10 second attempt. A
+successful reconnect (automatic, manual or triggered by a later tool call) clears
+the notice and briefly shows "Remote connection restored".
+
 ## Limitations
 
 - Remote POSIX hosts only in v1; native Windows targets are not supported.
@@ -130,7 +158,10 @@ stack logged, while network, authentication, host-key and SFTP conditions keep
 their own codes. `remote_workspace action=status` includes `ssh: { ok: true }`
 when the client runtime is healthy; disposing the plugin closes pooled SSH
 connections and marks the old pool stale, so a request still running on the
-previous generation fails with `plugin-reloaded` instead of reconnecting.
+previous generation fails with `plugin-reloaded` instead of reconnecting. If the
+remote host dies mid-turn, the Session is interrupted and the conversation notice
+offers **Reconnect** after the 10 second automatic window; restarting the remote
+SSH server does not require restarting DSH.
 
 ## Verify
 
@@ -139,5 +170,9 @@ previous generation fails with `plugin-reloaded` instead of reconnecting.
 3. Start a Session under it and ask the agent to run `pwd`, list files, and run a
    build or test command.
 4. Type `@` and confirm remote files appear.
-5. Finish a turn, inspect `<remote>/.dsh/sessions/`, then restart DSH and confirm
+5. While a long remote command runs, stop the remote SSH server (or cut the
+   network): the Session should stop immediately, DSH should stay alive, the
+   conversation should show the reconnect notice for ~10 seconds and then the
+   **Reconnect** button. Restore SSH and press **Reconnect** to confirm recovery.
+6. Finish a turn, inspect `<remote>/.dsh/sessions/`, then restart DSH and confirm
    the conversation appears under the remote workspace.
