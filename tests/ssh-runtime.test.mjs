@@ -49,8 +49,18 @@ test('requireSshClient throws an actionable ssh-module-invalid error', () => {
     assert.equal(error.status, 503)
     assert.match(error.message, /ssh2 module did not initialize correctly/)
     assert.match(error.message, /Restart DSH/)
+    assert.match(error.message, /import=object\[/)
+    assert.ok(Array.isArray(error.details.diagnostics))
+    assert.ok(error.details.diagnostics.some(line => line.startsWith('import=')))
     return true
   })
+})
+
+test('resolveSshClient records the CommonJS loader error as a diagnostic', () => {
+  const notes = []
+  assert.equal(resolveSshClient({}, () => { throw new Error('missing ssh2') }, notes), undefined)
+  assert.ok(notes.some(line => line.startsWith('import=')))
+  assert.ok(notes.some(line => line.includes('require error: missing ssh2')))
 })
 
 test('requireSshClient resolves the installed ssh2 package', () => {

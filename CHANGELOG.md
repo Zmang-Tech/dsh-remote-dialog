@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.8
+
+- Extend the activation ssh2 self-check retry window to about 10 seconds so an
+  in-place install or update that recomposes while the package manager is still
+  swapping `node_modules` can finish with the plugin active.
+- Include ssh2 resolution diagnostics (imported shape and CommonJS loader error)
+  in the `ssh-module-invalid` failure message and details, making a genuinely
+  dangling binding diagnosable without guessing.
+
 ## 1.1.7
 
 - Retry the activation ssh2 self-check briefly (about 1 second): an in-place
