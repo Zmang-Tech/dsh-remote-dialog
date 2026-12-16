@@ -4,7 +4,7 @@ import { RemoteWorkspaceError, messageOf } from './lib/util.js'
 import {
   RemoteWorkspaceStore, displayTitle, resolveDataDir, resolveSessionsRoot,
 } from './lib/store.js'
-import { SshPool, sshRuntimeStatus } from './lib/ssh.js'
+import { SshPool, waitForSshRuntime } from './lib/ssh.js'
 import { ConnectionSupervisor } from './lib/connection-supervisor.js'
 import { SessionMirror } from './lib/remote-sessions.js'
 import { createHandlers } from './lib/routes.js'
@@ -65,7 +65,9 @@ export async function apply(ctx) {
   // A plugin hot reload can leave the host process with a dangling ssh2 module
   // binding. Checking here fails activation with a clear, actionable message
   // instead of letting every remote action fail later as `SSH operation failed`.
-  const sshRuntime = sshRuntimeStatus()
+  // An in-place install may recompose while the package manager is still swapping
+  // node_modules, so retry briefly before declaring the binding unusable.
+  const sshRuntime = await waitForSshRuntime()
   if (!sshRuntime.ok) {
     logger.error(`[remote-dialog] ${sshRuntime.message}${sshRuntime.stack === undefined ? '' : `\n${sshRuntime.stack}`}`)
     throw new RemoteWorkspaceError('ssh-module-invalid', sshRuntime.message, { status: 503 })

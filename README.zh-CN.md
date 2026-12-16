@@ -141,8 +141,9 @@ npm install
 
 - **更新插件后所有远程操作立刻失败**并提示 `plugin-internal-error` 或
   `ssh-module-invalid`：说明 DSH 宿主进程在热更新后持有失效的 `ssh2` 模块绑定。
-  插件会兼容多种 ESM/CJS 包装并回退到 CommonJS 加载；若自检仍无法初始化，会在激活时
-  直接报错而不是把每个操作都变成 `SSH operation failed`，此时重启 DSH 即可干净重载。
+  插件会兼容多种 ESM/CJS 包装并回退到 CommonJS 加载，并在启动自检时短暂重试（原地安装
+  期间包管理器可能仍在替换 `node_modules`）；若自检仍无法初始化，会在激活时直接报错而
+  不是把每个操作都变成 `SSH operation failed`，此时重启 DSH 即可干净重载。
 - `remote_workspace action=status` 会返回 `ssh: { "ok": true }` 表示 SSH 客户端模块正常；
   本地编程错误以 `plugin-internal-error` 返回（带原始错误名与重启提示），网络/认证/主机
   密钥/SFTP 问题仍保持各自错误码（`ssh-auth-failed`、`ssh-unreachable`、`ssh-timeout`、
@@ -177,7 +178,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.6.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.7.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

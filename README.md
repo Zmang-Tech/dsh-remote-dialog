@@ -176,9 +176,11 @@ The plugin writes `<remote>/.dsh/` with:
 - **Remote actions fail right after updating the plugin** with
   `plugin-internal-error` or `ssh-module-invalid`: the DSH host process kept an
   invalid `ssh2` binding from the hot reload. The plugin resolves `ssh2`
-  defensively (wrapped ESM defaults and a CommonJS fallback) and refuses
-  activation with that message instead of failing every action; restart DSH to
-  reload the plugin cleanly if the self-check reports it.
+  defensively (wrapped ESM defaults and a CommonJS fallback), retries the
+  startup self-check briefly (an in-place install may recompose while
+  `node_modules` is still being swapped) and refuses activation with that
+  message instead of failing every action; restart DSH to reload the plugin
+  cleanly if the self-check keeps reporting it.
 - `remote_workspace action=status` includes `ssh: { "ok": true }` when the SSH
   client module is healthy. Locally failing operations are reported as
   `plugin-internal-error` with the original error name and a restart hint, while
@@ -218,7 +220,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.6.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.7.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

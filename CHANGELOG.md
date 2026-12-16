@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.7
+
+- Retry the activation ssh2 self-check briefly (about 1 second): an in-place
+  install or update can recompose while the package manager is still swapping
+  `node_modules`, and one transient probe failure previously left the plugin
+  inactive until the bundle was toggled again.
+- Cover the retry behaviour in the ssh runtime tests.
+
 ## 1.1.6
 
 - Make the two composer-dock registrations (the remote badge and the connection

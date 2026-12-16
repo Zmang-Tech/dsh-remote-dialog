@@ -10,7 +10,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  SshPool, mapSftpError, mapSshError, requireSshClient, resolveSshClient, sshRuntimeStatus,
+  SshPool, mapSftpError, mapSshError, requireSshClient, resolveSshClient, sshRuntimeStatus, waitForSshRuntime,
 } from '../lib/ssh.js'
 import { RemoteWorkspaceError } from '../lib/util.js'
 
@@ -64,6 +64,49 @@ test('requireSshClient resolves the installed ssh2 package', () => {
 
 test('sshRuntimeStatus constructs a real client in this process', () => {
   assert.deepEqual(sshRuntimeStatus(), { ok: true })
+})
+
+test('waitForSshRuntime retries a transient startup failure', async () => {
+  let calls = 0
+  const status = await waitForSshRuntime({
+    attempts: 4,
+    delayMs: 1,
+    probe: () => {
+      calls += 1
+      return calls < 3 ? { ok: false, code: 'ssh-module-invalid' } : { ok: true }
+    },
+  })
+  assert.deepEqual(status, { ok: true })
+  assert.equal(calls, 3)
+})
+
+test('waitForSshRuntime returns the last failure after all attempts', async () => {
+  let calls = 0
+  const failure = { ok: false, code: 'ssh-module-invalid', message: 'broken' }
+  const status = await waitForSshRuntime({
+    attempts: 3,
+    delayMs: 1,
+    probe: () => {
+      calls += 1
+      return failure
+    },
+  })
+  assert.equal(calls, 3)
+  assert.equal(status, failure)
+})
+
+test('waitForSshRuntime succeeds without retry when ssh2 is healthy', async () => {
+  let calls = 0
+  const status = await waitForSshRuntime({
+    attempts: 3,
+    delayMs: 1,
+    probe: () => {
+      calls += 1
+      return { ok: true }
+    },
+  })
+  assert.deepEqual(status, { ok: true })
+  assert.equal(calls, 1)
 })
 
 test('mapSshError reports a programming TypeError as plugin-internal-error', () => {
