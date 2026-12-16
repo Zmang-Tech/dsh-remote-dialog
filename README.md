@@ -193,6 +193,10 @@ The plugin writes `<remote>/.dsh/` with:
   conversation shows a notice: first "Reconnecting…", then "Remote connection
   lost. Please reconnect." with a **Reconnect** button. After reconnecting,
   resend the message that was interrupted.
+- **Updating the plugin in place**: the Host fix takes effect as soon as the
+  plugin reloads, but DSH keeps the browser boot graph of the running window. If
+  the conversation notice or other UI changes do not appear after an update,
+  reload the window or restart DSH once so the updated browser half loads.
 
 ## Configuration
 
@@ -214,7 +218,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.5.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.1.6.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

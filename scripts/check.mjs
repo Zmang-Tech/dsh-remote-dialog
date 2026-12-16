@@ -25,7 +25,7 @@ function readJson(file) {
 const pkg = readJson('package.json')
 if (pkg !== undefined) {
   if (pkg.name !== 'dsh-remote-dialog') fail('package name must be dsh-remote-dialog')
-  if (pkg.version !== '1.1.5') fail('package version must be 1.1.5')
+  if (pkg.version !== '1.1.6') fail('package version must be 1.1.6')
   if (pkg.author?.name !== 'Zmang-Tech') fail('package author must be Zmang-Tech')
   if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml') fail('bundle patch is missing')
   if (pkg.dsh?.client?.platform !== 'web') fail('client platform must be web')

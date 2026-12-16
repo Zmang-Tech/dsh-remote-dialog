@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.6
+
+- Make the two composer-dock registrations (the remote badge and the connection
+  notice) independent: a slot conflict on one no longer drops the other or the
+  `@` mention source.
+- Add client wiring tests (slot/locale/mention registration and teardown) and
+  document that an in-place plugin update may need a window reload or DSH
+  restart for the updated browser half to load.
+
 ## 1.1.5
 
 - Fix a host-process crash when the remote SSH connection drops during a

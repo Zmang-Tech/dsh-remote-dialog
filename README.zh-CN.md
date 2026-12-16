@@ -153,6 +153,9 @@ npm install
   子代理）会立即中断，插件自动重连最多 10 秒；对话界面先显示“正在重新连接…”，失败后
   显示“远程连接已断开，请重新链接”和 **重新链接** 按钮。重连成功后重新发送被中断的
   消息即可。
+- **原地更新插件后**：Host 侧修复会在插件重载后立即生效，但 DSH 当前窗口仍持有旧的
+  浏览器启动图（boot graph）。如果更新后没有出现断线提示等界面变化，请刷新一次窗口或
+  重启 DSH，让新的浏览器端代码加载。
 
 ## 配置
 
@@ -174,7 +177,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.5.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.1.6.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

@@ -9,7 +9,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 test('manifest carries the requested identity and entry points', () => {
   assert.equal(pkg.name, 'dsh-remote-dialog')
-  assert.equal(pkg.version, '1.1.5')
+  assert.equal(pkg.version, '1.1.6')
   assert.equal(pkg.author.name, 'Zmang-Tech')
   assert.equal(pkg.license, 'Apache-2.0')
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')

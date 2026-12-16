@@ -820,20 +820,27 @@ window.__ModuleLoader__.load({
 
         try {
           ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => {
-            const registrations = [
-              ctx.slots.register({
-                name: 'conversation.composer.dock', id: 'remote-dialog-badge', order: 40,
-              }, props => {
-                const sessionId = props.sessionId || props.session?.sessionId
-                return h(RemoteSessionBadge, { sessionId })
-              }),
-              ctx.slots.register({
-                name: 'conversation.composer.dock', id: 'remote-dialog-connection', order: 30,
-              }, props => {
-                const sessionId = props.sessionId || props.session?.sessionId
-                return h(RemoteConnectionNotice, { sessionId, t })
-              }),
-            ]
+            // Each registration is independent: a conflict on one must not drop the other.
+            const registrations = []
+            const add = (definition, renderer) => {
+              try {
+                registrations.push(ctx.slots.register(definition, renderer))
+              } catch (caught) {
+                console.warn(`remote-dialog: cannot register ${definition.id}:`, caught)
+              }
+            }
+            add({
+              name: 'conversation.composer.dock', id: 'remote-dialog-badge', order: 40,
+            }, props => {
+              const sessionId = props.sessionId || props.session?.sessionId
+              return h(RemoteSessionBadge, { sessionId })
+            })
+            add({
+              name: 'conversation.composer.dock', id: 'remote-dialog-connection', order: 30,
+            }, props => {
+              const sessionId = props.sessionId || props.session?.sessionId
+              return h(RemoteConnectionNotice, { sessionId, t })
+            })
             return () => {
               for (const registration of registrations) {
                 try {
