@@ -5,7 +5,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ConnectionSupervisor } from '../lib/connection-supervisor.js'
+import { ConnectionSupervisor, isRetryableConnectionError } from '../lib/connection-supervisor.js'
 import { RemoteWorkspaceError } from '../lib/util.js'
 
 const workspace = { id: 'rw_1', localPath: 'C:\\remote\\rw1', title: 'rw1' }
@@ -243,4 +243,71 @@ test('noteConnected clears a disconnected state and keeps its restore timestamp 
   assert.equal(typeof once.restoredAt, 'number')
   harnessed.supervisor.noteConnected(workspace)
   assert.deepEqual(harnessed.supervisor.stateOf(workspace.id), once)
+})
+
+test('terminal connection errors are not retried', () => {
+  assert.equal(isRetryableConnectionError(new RemoteWorkspaceError('ssh-auth-failed', 'denied')), false)
+  assert.equal(isRetryableConnectionError(new RemoteWorkspaceError('host-key-mismatch', 'changed')), false)
+  assert.equal(isRetryableConnectionError(new RemoteWorkspaceError('ssh-unreachable', 'down')), true)
+  assert.equal(isRetryableConnectionError(new RemoteWorkspaceError('ssh-timeout', 'slow')), true)
+})
+
+test('an auth failure ends the reconnect window after one attempt', async () => {
+  const harnessed = harness({
+    autoWindowMs: 5000,
+    attemptTimeoutMs: 100,
+    retryDelayMs: 10,
+    ensureImpl: async () => {
+      throw new RemoteWorkspaceError('ssh-auth-failed', 'SSH authentication failed', { status: 401 })
+    },
+  })
+  harnessed.supervisor.connectionLost(workspace, loss())
+  await waitFor(() => harnessed.supervisor.stateOf(workspace.id).status === 'disconnected', 1000)
+  assert.equal(harnessed.calls.ensures.length, 1, 'no repeated handshake against rejected credentials')
+  assert.equal(harnessed.supervisor.stateOf(workspace.id).error.code, 'ssh-auth-failed')
+})
+
+test('forget cancels a reconnect window, clears state and starts a fresh epoch on the next loss', async () => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const harnessed = harness({
+    autoWindowMs: 5000,
+    attemptTimeoutMs: 100,
+    retryDelayMs: 10,
+    ensureImpl: () => gate,
+  })
+  harnessed.supervisor.connectionLost(workspace, loss())
+  await waitFor(() => harnessed.calls.ensures.length === 1)
+  harnessed.supervisor.forget(workspace.id)
+  assert.deepEqual(harnessed.supervisor.stateOf(workspace.id), { status: 'connected' })
+  release({ client: {}, status: 'connected' })
+  await sleep(80)
+  assert.equal(harnessed.calls.ensures.length, 1, 'the forgotten window stops at its next boundary')
+  assert.deepEqual(harnessed.supervisor.stateOf(workspace.id), { status: 'connected' })
+
+  harnessed.supervisor.connectionLost(workspace, loss())
+  await waitFor(() => harnessed.calls.ensures.length === 2)
+  await waitFor(() => harnessed.supervisor.stateOf(workspace.id).status === 'connected')
+})
+
+test('a connection restored by another call is not torn down by the reconnect loop', async () => {
+  let first = true
+  const harnessed = harness({
+    autoWindowMs: 2000,
+    attemptTimeoutMs: 20,
+    retryDelayMs: 80,
+    ensureImpl: async () => {
+      if (first) {
+        first = false
+        throw new RemoteWorkspaceError('ssh-unreachable', 'The remote host is unreachable.', { status: 502 })
+      }
+      return { client: {}, status: 'connected' }
+    },
+  })
+  harnessed.supervisor.connectionLost(workspace, loss())
+  await waitFor(() => harnessed.calls.ensures.length === 1)
+  harnessed.supervisor.noteConnected(workspace)
+  await sleep(200)
+  assert.equal(harnessed.calls.ensures.length, 1, 'the loop must not disconnect or retry a healthy connection')
+  assert.equal(harnessed.supervisor.stateOf(workspace.id).status, 'connected')
 })

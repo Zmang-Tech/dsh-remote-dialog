@@ -27,14 +27,27 @@ jobs:
       - run: npm test
       - run: npm run check
       - run: npm run build:zip
-      - run: npm publish --ignore-scripts --access public
+      - name: Publish to npm unless this version is already published
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "dsh-remote-dialog@${VERSION}" version 2>/dev/null | grep -q "${VERSION}"; then
+            echo "dsh-remote-dialog@${VERSION} is already published; skipping npm publish."
+          else
+            npm publish --ignore-scripts --access public
+          fi
       - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            dist/*.zip \
-            --title "dsh-remote-dialog ${GITHUB_REF_NAME}" \
-            --notes-file CHANGELOG.md
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/*.zip --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              dist/*.zip \
+              --title "dsh-remote-dialog ${GITHUB_REF_NAME}" \
+              --notes-file CHANGELOG.md
+          fi

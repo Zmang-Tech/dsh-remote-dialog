@@ -78,6 +78,18 @@ window.__ModuleLoader__.load({
       reconnectInProgress: '正在重新链接…',
       reconnectFailed: '手动重新链接失败：',
       reconnected: '远程连接已重新链接',
+      edit: '编辑连接',
+      editTitle: '编辑远程工作区连接',
+      editSubtitle: '修改主机、端口、用户名或远程目录，并用新凭据重新安装插件公钥。',
+      editCredentialsHint: '保存前会先用这里的凭据连接新目标并重新安装插件公钥；密码不会保存。',
+      editRemotePath: '远程目录',
+      saveConnection: '保存并重新连接',
+      savingConnection: '正在更新连接…',
+      updated: '连接已更新，正在刷新页面…',
+      pickerFallback: '系统目录选择器暂时不可用，请直接输入本机目录路径。',
+      registerUnavailable: 'DSH 的工作区服务正在重新加载，请稍等几秒后再点一次。',
+      workspaceExists: '这个远程目录已经保存过了。请关闭对话框，在“已保存的远程工作区”中点击“编辑连接”更新主机、用户名或凭据。',
+      connectionError: '最近一次连接错误：',
     }
     const en = {
       title: 'Add remote workspace',
@@ -140,6 +152,18 @@ window.__ModuleLoader__.load({
       reconnectInProgress: 'Reconnecting…',
       reconnectFailed: 'Manual reconnect failed: ',
       reconnected: 'Remote connection restored',
+      edit: 'Edit connection',
+      editTitle: 'Edit remote workspace connection',
+      editSubtitle: 'Change the host, port, username, or remote directory and reinstall the plugin public key with new credentials.',
+      editCredentialsHint: 'These credentials are used once to reach the new target and install the plugin key; the password is not saved.',
+      editRemotePath: 'Remote directory',
+      saveConnection: 'Save and reconnect',
+      savingConnection: 'Updating connection…',
+      updated: 'Connection updated. Reloading the page…',
+      pickerFallback: 'The system directory picker is unavailable. Type the local directory path instead.',
+      registerUnavailable: 'The DSH workspace service is still reloading. Wait a few seconds and try again.',
+      workspaceExists: 'This remote directory is already saved. Close this dialog and use Edit connection in Saved remote workspaces to update the host, username, or credentials.',
+      connectionError: 'Last connection error: ',
     }
 
     /** CSS values kept local so the dialog inherits the host theme. */
@@ -189,6 +213,7 @@ window.__ModuleLoader__.load({
       },
       muted: { color: 'var(--dsw-alias-text-secondary, #9a9a9a)' },
       error: { margin: '10px 0 0', padding: '8px 10px', borderRadius: 8, background: 'rgba(220,60,60,.14)', color: '#ff9f9f', whiteSpace: 'pre-wrap' },
+      info: { margin: '10px 0 0', padding: '8px 10px', borderRadius: 8, background: 'rgba(245,166,35,.12)', color: '#f5c26b', whiteSpace: 'pre-wrap' },
       success: { margin: '10px 0 0', padding: '8px 10px', borderRadius: 8, background: 'rgba(40,180,100,.14)', color: '#8ee2b0' },
       row: {
         display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 8, cursor: 'pointer',
@@ -226,41 +251,74 @@ window.__ModuleLoader__.load({
       return new Promise(resolve => setTimeout(resolve, ms))
     }
 
-    /**
-     * Whether a failed workspace adoption looks like a transient Host service
-     * gap rather than a rejected path.
-     */
-    function isTransientAdoptionError(error) {
+    /** Gateway/service failures that can heal while the Host recomposes. */
+    const TRANSIENT_GATEWAY_PATTERN = /gateway\/(?:service-unavailable|peer-disposed|context-unavailable|context-failed|lookup-unavailable|method-unavailable|invocation-unavailable|definition-unavailable)|service-unavailable|peer-disposed|no longer mounted|transport failure|HTTP 5\d\d|Failed to fetch|ECONN|network/i
+
+    /** Whether a failed call looks like a transient Host/gateway availability gap. */
+    function isTransientGatewayError(error) {
       const message = String(error?.message ?? error ?? '')
-      return /service-unavailable|peer-disposed|method is no longer mounted|transport failure|HTTP 5\d\d|Failed to fetch|ECONN|network/i.test(message)
+      return TRANSIENT_GATEWAY_PATTERN.test(message)
+    }
+
+    /** Build the same shape the gateway uses when the workspace service is absent. */
+    function gatewayUnavailableError(cause) {
+      const error = new Error('gateway/service-unavailable: the DSH workspace service is not mounted yet.')
+      error.code = 'gateway/service-unavailable'
+      if (cause !== undefined) error.cause = cause
+      return error
+    }
+
+    /** Retry delays: 0.25s, 0.5s, 1s, 2s, then 4s. */
+    function retryDelay(attempt) {
+      return Math.min(4000, 250 * 2 ** Math.min(attempt, 4))
     }
 
     /**
      * Register the picked directory through the Client workspace service before
      * handing it to the shipped directory-flow owner.
      *
-     * The owner adopts a pick with a single `workspace/create` call and reports
-     * any failure in its own folder-error modal. Right after a plugin install the
-     * Host recomposes its profile, and the workspace controller service can be
-     * briefly unmounted, so that single call may fail with
-     * `gateway/service-unavailable`. Retrying here absorbs the transient gap;
-     * the owner's own adoption then resolves the already-registered workspace
-     * and only navigates.
+     * The owner adopts a pick with one `workspace/create` call and shows any
+     * failure in its own folder-error modal. During a profile recomposition the
+     * workspace controller can be briefly unmounted: `ctx.get('workspaces')`
+     * then returns undefined. The old code treated that as "nothing to do" and
+     * fell straight through to the owner's one-shot call, which is how a
+     * transient gateway gap became a red `gateway/service-unavailable` modal.
+     *
+     * Wait for the service to reappear and retry transient gateway failures
+     * with a bounded exponential backoff. Only a non-transient failure (for
+     * example an invalid path) is thrown immediately.
      */
-    async function registerWorkspacePath(ctx, target, attempts = 4) {
-      const service = ctx && typeof ctx.get === 'function' ? ctx.get('workspaces') : undefined
-      if (service === undefined || typeof service.create !== 'function') return
+    async function registerWorkspacePath(ctx, target, options = {}) {
+      const deadlineMs = options.deadlineMs ?? 25000
+      const retry = typeof options.retryDelay === 'function' ? options.retryDelay : retryDelay
+      const wait = typeof options.sleep === 'function' ? options.sleep : sleep
+      const deadline = Date.now() + deadlineMs
+      let attempt = 0
       let lastError
-      for (let attempt = 0; attempt < attempts; attempt += 1) {
+      for (;;) {
+        let service
         try {
-          await service.create({ path: target })
-          return
+          service = ctx && typeof ctx.get === 'function' ? ctx.get('workspaces') : undefined
         } catch (caught) {
-          lastError = caught
-          if (!isTransientAdoptionError(caught)) throw caught
-          await sleep(250 * (attempt + 1))
+          lastError = gatewayUnavailableError(caught)
         }
+        if (service !== undefined && service !== null && typeof service.create === 'function') {
+          try {
+            await service.create({ path: target })
+            return true
+          } catch (caught) {
+            lastError = caught
+            if (!isTransientGatewayError(caught)) throw caught
+          }
+        } else if (lastError === undefined) {
+          lastError = gatewayUnavailableError()
+        }
+        const delay = retry(attempt)
+        if (Date.now() + delay >= deadline) break
+        attempt += 1
+        await wait(delay)
       }
+      if (lastError === undefined || !isTransientGatewayError(lastError)) lastError = gatewayUnavailableError(lastError)
       throw lastError
     }
 
@@ -329,7 +387,7 @@ window.__ModuleLoader__.load({
       const dialogRef = useRef(null)
       const [saved, setSaved] = useState([])
       const [view, setView] = useState('choose')
-      const [form, setForm] = useState({ host: '', port: 22, username: 'root', authType: 'password', password: '', privateKeyPath: '', passphrase: '' })
+      const [form, setForm] = useState({ host: '', port: 22, username: 'root', authType: 'password', password: '', privateKeyPath: '', passphrase: '', remotePath: '' })
       const [auth, setAuth] = useState(null)
       const [pathValue, setPathValue] = useState('')
       const [entries, setEntries] = useState([])
@@ -339,6 +397,8 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = useState(false)
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
+      const [hint, setHint] = useState('')
+      const [editing, setEditing] = useState(null)
       const [localPath, setLocalPath] = useState('')
 
       useEffect(() => {
@@ -346,6 +406,8 @@ window.__ModuleLoader__.load({
           setView('choose')
           setError('')
           setNotice('')
+          setHint('')
+          setEditing(null)
           setSaving(false)
           return
         }
@@ -425,12 +487,13 @@ window.__ModuleLoader__.load({
        */
       const commitPicked = useCallback(async target => {
         setError('')
+        setHint('')
         setSaving(true)
         try {
           await registerWorkspacePath(props.ctx, target)
         } catch (caught) {
           setSaving(false)
-          setError(`${t('registerFailed')}${caught?.message || String(caught)}`)
+          setError(isTransientGatewayError(caught) ? t('registerUnavailable') : `${t('registerFailed')}${caught?.message || String(caught)}`)
           return false
         }
         try {
@@ -454,7 +517,7 @@ window.__ModuleLoader__.load({
           // environment are all visible in one consistent page state.
           setTimeout(() => window.location.reload(), 700)
         } catch (caught) {
-          setError(caught.message || String(caught))
+          setError(caught?.code === 'workspace-exists' ? t('workspaceExists') : caught.message || String(caught))
           setSaving(false)
         }
       }, [currentPath, form, commitPicked, t])
@@ -479,6 +542,7 @@ window.__ModuleLoader__.load({
 
       const chooseLocal = useCallback(async () => {
         setError('')
+        setHint('')
         try {
           const service = props.ctx && props.ctx.get ? props.ctx.get('uiWorkspace') : undefined
           if (service && typeof service.pickDirectory === 'function') {
@@ -490,21 +554,69 @@ window.__ModuleLoader__.load({
             if (picked === null) return
           }
         } catch (caught) {
-          setError(caught.message || String(caught))
+          // A transient gateway gap must not become an unescapable red error:
+          // fall through to manual path entry with a neutral hint.
+          console.warn('remote-dialog: directory picker unavailable:', caught)
+          setHint(t('pickerFallback'))
         }
         setView('local')
-      }, [props.ctx, commitPicked])
+      }, [props.ctx, commitPicked, t])
 
       const submitLocal = useCallback(async () => {
         if (localPath.trim() === '') { setError(t('pathRequired')); return }
         await commitPicked(localPath.trim())
       }, [localPath, commitPicked, t])
 
+      const startEdit = useCallback(workspace => {
+        setEditing(workspace)
+        setForm({
+          host: workspace.host || '',
+          port: Number(workspace.port) || 22,
+          username: workspace.username || 'root',
+          authType: 'password',
+          password: '',
+          privateKeyPath: '',
+          passphrase: '',
+          remotePath: workspace.remotePath || '',
+        })
+        setView('edit')
+        setError('')
+        setHint('')
+        setNotice('')
+      }, [])
+
+      const submitEdit = useCallback(async () => {
+        if (editing === null) return
+        setError('')
+        if (String(form.host).trim() === '') { setError(t('hostRequired')); return }
+        if (String(form.username).trim() === '') { setError(t('usernameRequired')); return }
+        if (form.authType === 'password' && form.password === '') { setError(t('passwordRequired')); return }
+        if (form.authType === 'privateKey' && form.privateKeyPath.trim() === '') { setError(t('passwordRequired')); return }
+        if (String(form.remotePath || '').trim() === '') { setError(t('pathRequired')); return }
+        setSaving(true)
+        try {
+          await api('update', { method: 'POST', body: { ...form, workspaceId: editing.id, remotePath: String(form.remotePath || '').trim() } })
+          setNotice(t('updated'))
+          setTimeout(() => window.location.reload(), 700)
+        } catch (caught) {
+          setError(caught.message || String(caught))
+          setSaving(false)
+        }
+      }, [editing, form, t])
+
+      const backToChoose = useCallback(() => {
+        setView('choose')
+        setEditing(null)
+        setError('')
+        setHint('')
+        setNotice('')
+      }, [])
+
       if (!open) return null
 
       const header = h('div', { style: theme.header },
-        h('h2', { style: theme.title }, t('title')),
-        h('p', { style: theme.subtitle }, t('subtitle')),
+        h('h2', { style: theme.title }, editing !== null ? t('editTitle') : t('title')),
+        h('p', { style: theme.subtitle }, editing !== null ? t('editSubtitle') : t('subtitle')),
       )
 
       let body
@@ -518,6 +630,7 @@ window.__ModuleLoader__.load({
             autoFocus: true,
           }),
           h('p', { style: { ...theme.muted, margin: '8px 0 0', fontSize: 12 } }, t('localPathHint')),
+          hint !== '' ? h('p', { style: theme.info }, hint) : null,
           error !== '' ? h('p', { style: theme.error }, error) : null,
         )
       } else if (view === 'browse') {
@@ -557,30 +670,40 @@ window.__ModuleLoader__.load({
           error !== '' ? h('p', { style: theme.error }, error) : null,
           notice !== '' ? h('p', { style: theme.success }, notice) : null,
         )
-      } else if (view === 'form') {
+      } else if (view === 'form' || view === 'edit') {
         body = h('div', { style: theme.body },
-          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 110px', gap: 12 } },
-            h('div', null, h('label', { style: theme.label }, t('host')), h('input', { style: theme.input, value: form.host, placeholder: '10.0.0.5', onChange: event => setForm(value => ({ ...value, host: event.target.value })), autoFocus: true })),
-            h('div', null, h('label', { style: theme.label }, t('port')), h('input', { style: theme.input, type: 'number', value: form.port, onChange: event => setForm(value => ({ ...value, port: Number(event.target.value) || 22 })) })),
-          ),
-          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } },
-            h('div', null, h('label', { style: theme.label }, t('username')), h('input', { style: theme.input, value: form.username, onChange: event => setForm(value => ({ ...value, username: event.target.value })) })),
-            h('div', null, h('label', { style: theme.label }, t('auth')), h('select', {
-              style: theme.input, value: form.authType,
-              onChange: event => setForm(value => ({ ...value, authType: event.target.value })),
-            },
-              h('option', { value: 'password' }, t('password')),
-              h('option', { value: 'privateKey' }, t('privateKey')),
-            )),
-          ),
-          form.authType === 'password'
-            ? h('div', null, h('label', { style: theme.label }, t('password')), h('input', { style: theme.input, type: 'password', value: form.password, onChange: event => setForm(value => ({ ...value, password: event.target.value })) }))
-            : h('div', null,
-              h('label', { style: theme.label }, t('keyPath')),
-              h('input', { style: theme.input, value: form.privateKeyPath, placeholder: 'C:\\Users\\me\\.ssh\\id_ed25519', onChange: event => setForm(value => ({ ...value, privateKeyPath: event.target.value })) }),
-              h('label', { style: theme.label }, t('passphrase')),
-              h('input', { style: theme.input, type: 'password', value: form.passphrase, onChange: event => setForm(value => ({ ...value, passphrase: event.target.value })) }),
+          h('div', null,
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 110px', gap: 12 } },
+              h('div', null, h('label', { style: theme.label }, t('host')), h('input', { style: theme.input, value: form.host, placeholder: '10.0.0.5', onChange: event => setForm(value => ({ ...value, host: event.target.value })), autoFocus: true })),
+              h('div', null, h('label', { style: theme.label }, t('port')), h('input', { style: theme.input, type: 'number', value: form.port, onChange: event => setForm(value => ({ ...value, port: Number(event.target.value) || 22 })) })),
             ),
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } },
+              h('div', null, h('label', { style: theme.label }, t('username')), h('input', { style: theme.input, value: form.username, onChange: event => setForm(value => ({ ...value, username: event.target.value })) })),
+              h('div', null, h('label', { style: theme.label }, t('auth')), h('select', {
+                style: theme.input, value: form.authType,
+                onChange: event => setForm(value => ({ ...value, authType: event.target.value })),
+              },
+                h('option', { value: 'password' }, t('password')),
+                h('option', { value: 'privateKey' }, t('privateKey')),
+              )),
+            ),
+            form.authType === 'password'
+              ? h('div', null, h('label', { style: theme.label }, t('password')), h('input', { style: theme.input, type: 'password', value: form.password, onChange: event => setForm(value => ({ ...value, password: event.target.value })) }))
+              : h('div', null,
+                h('label', { style: theme.label }, t('keyPath')),
+                h('input', { style: theme.input, value: form.privateKeyPath, placeholder: 'C:\\Users\\me\\.ssh\\id_ed25519', onChange: event => setForm(value => ({ ...value, privateKeyPath: event.target.value })) }),
+                h('label', { style: theme.label }, t('passphrase')),
+                h('input', { style: theme.input, type: 'password', value: form.passphrase, onChange: event => setForm(value => ({ ...value, passphrase: event.target.value })) }),
+              ),
+          ),
+          view === 'edit'
+            ? h('div', null,
+              h('p', { style: { ...theme.muted, margin: '10px 0 0', fontSize: 12 } }, t('editCredentialsHint')),
+              h('label', { style: theme.label }, t('editRemotePath')),
+              h('input', { style: theme.input, value: form.remotePath || '', placeholder: '/home/user/project', onChange: event => setForm(value => ({ ...value, remotePath: event.target.value })) }),
+            )
+            : null,
+          hint !== '' ? h('p', { style: theme.info }, hint) : null,
           error !== '' ? h('p', { style: theme.error }, error) : null,
         )
       } else {
@@ -588,7 +711,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } },
             h('button', {
               style: { ...theme.card, cursor: 'pointer', textAlign: 'left', color: 'inherit', font: 'inherit' },
-              onClick: () => { setForm(value => ({ ...value, host: '', username: 'root', port: 22, password: '', privateKeyPath: '', passphrase: '', authType: 'password' })); setView('form'); setError('') },
+              onClick: () => { setForm(value => ({ ...value, host: '', username: 'root', port: 22, password: '', privateKeyPath: '', passphrase: '', authType: 'password', remotePath: '' })); setEditing(null); setView('form'); setError(''); setHint('') },
             },
               h('div', { style: { fontWeight: 600 } }, `🖥  ${t('remote')}`),
               h('div', { style: { ...theme.muted, fontSize: 12, marginTop: 4 } }, t('remoteHint')),
@@ -613,6 +736,7 @@ window.__ModuleLoader__.load({
                   h('div', { style: { ...theme.muted, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `${workspace.username}@${workspace.host}:${workspace.remotePath}`),
                 ),
                 h('button', { style: theme.primary, onClick: () => useSaved(workspace) }, t('use')),
+                h('button', { style: theme.button, onClick: () => startEdit(workspace) }, t('edit')),
                 h('button', { style: theme.danger, onClick: () => removeSaved(workspace) }, t('remove')),
               ))),
           ),
@@ -622,13 +746,18 @@ window.__ModuleLoader__.load({
 
       const footer = h('div', { style: theme.footer },
         h('button', { style: theme.button, onClick: onCancel, disabled: busy || saving }, t('cancel')),
+        view === 'local' || view === 'edit'
+          ? h('button', { style: theme.button, onClick: backToChoose, disabled: saving }, t('back'))
+          : null,
         view === 'form'
           ? h('button', { style: theme.primary, onClick: connect, disabled: loading || busy }, loading ? t('connecting') : t('connect'))
-          : view === 'browse'
-            ? h('button', { style: theme.primary, onClick: useCurrentFolder, disabled: loading || saving || busy }, saving ? t('saving') : t('useFolder'))
-            : view === 'local'
-              ? h('button', { style: theme.primary, onClick: submitLocal, disabled: saving }, saving ? t('registering') : t('useFolder'))
-              : null,
+          : view === 'edit'
+            ? h('button', { style: theme.primary, onClick: submitEdit, disabled: loading || saving || busy }, saving ? t('savingConnection') : t('saveConnection'))
+            : view === 'browse'
+              ? h('button', { style: theme.primary, onClick: useCurrentFolder, disabled: loading || saving || busy }, saving ? t('saving') : t('useFolder'))
+              : view === 'local'
+                ? h('button', { style: theme.primary, onClick: submitLocal, disabled: saving }, saving ? t('registering') : t('useFolder'))
+                : null,
       )
 
       return h('dialog', {
@@ -678,25 +807,32 @@ window.__ModuleLoader__.load({
       const [showRestored, setShowRestored] = useState(false)
       const previousStatus = useRef('connected')
       const restoredTimer = useRef(null)
-      const timer = useRef(null)
-      const cancelled = useRef(false)
 
       useEffect(() => {
-        cancelled.current = false
-        if (sessionId === undefined || sessionId === null || sessionId === '') return () => { cancelled.current = true }
+        if (sessionId === undefined || sessionId === null || sessionId === '') return undefined
+        let cancelled = false
+        let timer = null
+        let stopped = false
+        const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+        const clearTimer = () => { if (timer !== null) { clearTimeout(timer); timer = null } }
         const schedule = delay => {
-          if (cancelled.current) return
-          timer.current = setTimeout(poll, delay)
+          clearTimer()
+          if (cancelled || stopped || !visible()) return
+          timer = setTimeout(poll, delay)
         }
         async function poll() {
-          if (cancelled.current) return
+          if (cancelled) return
+          let keepPolling = true
           try {
             const payload = await api(`connection?sessionId=${encodeURIComponent(sessionId)}`)
-            if (cancelled.current) return
-            setWorkspace(payload.workspace || null)
+            if (cancelled) return
+            const nextWorkspace = payload.workspace || null
+            setWorkspace(current => JSON.stringify(current) === JSON.stringify(nextWorkspace) ? current : nextWorkspace)
             const next = payload.connection || null
             if (next === null) {
               setConnection(null)
+              stopped = true
+              keepPolling = false
               return
             }
             const prior = previousStatus.current
@@ -708,19 +844,27 @@ window.__ModuleLoader__.load({
               setShowRestored(false)
             }
             previousStatus.current = next.status
-            setConnection(next)
+            setConnection(current => JSON.stringify(current) === JSON.stringify(next) ? current : next)
             if (next.status === 'connected') setFailure(null)
           } catch {
             // Keep the last known state; a Host restart clears the notice.
           } finally {
-            const status = previousStatus.current
-            schedule(status === 'connected' ? 2500 : 1000)
+            // Local Sessions have no remote connection: stop polling for good.
+            // Remote Sessions poll slowly while healthy and fast while recovering,
+            // and pause entirely while the page is hidden.
+            if (!cancelled && keepPolling) schedule(previousStatus.current === 'connected' ? 10000 : 1000)
           }
         }
+        const onVisibility = () => {
+          if (visible()) poll()
+          else clearTimer()
+        }
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
         poll()
         return () => {
-          cancelled.current = true
-          if (timer.current !== null) clearTimeout(timer.current)
+          cancelled = true
+          clearTimer()
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
           if (restoredTimer.current !== null) clearTimeout(restoredTimer.current)
         }
       }, [sessionId])
@@ -770,12 +914,17 @@ window.__ModuleLoader__.load({
           h('span', { style: { color: 'var(--dsw-alias-text-secondary, #aaa)', fontSize: 11.5 } }, t('reconnectInterrupted')),
         )
       }
+      const failureText = failure !== null
+        ? failure
+        : connection.error?.message
+          ? `${t('connectionError')}${connection.error.message}`
+          : null
       return h('div', { style: { ...base, border: '1px solid rgba(220,60,60,.45)', background: 'rgba(220,60,60,.12)', color: 'var(--dsw-alias-text-primary, #f4f4f4)' }, role: 'alert' },
         h('span', { 'aria-hidden': true }, '⚠'),
         h('div', { style: { flex: '1 1 220px', minWidth: 0 } },
           h('div', { style: { fontWeight: 600 } }, t('reconnectRequired')),
           h('div', { style: { color: 'var(--dsw-alias-text-secondary, #aaa)', fontSize: 11.5, marginTop: 2 } }, t('reconnectInterrupted')),
-          failure === null ? null : h('div', { style: { color: '#ff9f9f', fontSize: 11.5, marginTop: 2, whiteSpace: 'pre-wrap' } }, failure),
+          failureText === null ? null : h('div', { style: { color: '#ff9f9f', fontSize: 11.5, marginTop: 2, whiteSpace: 'pre-wrap' } }, failureText),
         ),
         h('button', {
           type: 'button',
@@ -949,6 +1098,8 @@ window.__ModuleLoader__.load({
           console.warn('remote-dialog: cannot register the @ source:', caught)
         }
       },
+      /** Test-only helpers; the DSH module loader only reads `inject` and `apply`. */
+      __testing__: { isTransientGatewayError, registerWorkspacePath, retryDelay },
     }
   },
 })

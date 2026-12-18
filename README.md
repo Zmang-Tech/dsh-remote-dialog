@@ -62,20 +62,37 @@ enable switch. The detail page is generated from the package documentation.
   mirrored to `<remote>/.dsh/sessions/`. On startup and when a workspace is added,
   mirrored logs are imported into the local session store, so the conversations
   appear under the remote workspace again.
+- **Edit connection**: every saved workspace has an **Edit connection** action.
+  Change the host/IP, port, username, remote directory or authentication without
+  losing the workspace, its local placeholder or its Sessions. The new target is
+  validated before anything is saved; the host key is re-pinned for the new
+  target, running Agents are interrupted once, and the old connection's retry
+  window and caches are discarded. Passwords and key passphrases are used only
+  for that validation and are never written to disk.
 - **Connection-loss recovery**: if the SSH transport drops while a Session is
   running, the plugin immediately interrupts the active Session (including
   subagents), retries the connection for up to 10 seconds, and otherwise shows a
   conversation banner ("Remote connection lost. Please reconnect.") with a
-  **Reconnect** button. SSH transport errors no longer crash the DSH host
-  process.
+  **Reconnect** button. The banner also shows the last connection error; wrong
+  credentials or a changed host key stop retrying immediately. SSH transport
+  errors no longer crash the DSH host process.
 - **Passwords are never stored**: setup uses the password (or existing key) once
   to install the plugin's generated Ed25519 public key; later connections use that
   key. The private key stays in the DSH profile data directory.
 - **Registration retries**: installing or updating a plugin recomposes the Host
   profile and its workspace services can be briefly unavailable. The pick flow
-  retries the workspace registration for a few seconds and reports a persistent
-  failure inside its own dialog, so DSH's folder-error modal does not appear after
-  an installation.
+  waits for the workspace service to reappear and retries transient `gateway/*`
+  failures with exponential backoff for up to 25 seconds, so DSH's folder-error
+  modal does not appear after an installation. A persistent failure is reported
+  in the plugin's own dialog.
+- **No duplicate session artifacts**: a re-added workspace at a changed endpoint
+  does not copy a remote session already present under another workspace's
+  placeholder. That duplicate used to make DSH's session listing fail and leave
+  the workspace service permanently unavailable. Startup also detects duplicates
+  left by older versions and moves the extra copies to
+  `$DSH_HOME/remote-dialog/quarantine/` (nothing is deleted); `GET
+  /api/remote-dialog/health` and `POST /api/remote-dialog/repair` expose the same
+  diagnostics and repair on demand.
 - **Bilingual UI and docs**: Chinese and English dictionaries and READMEs.
 
 ## Requirements
@@ -123,6 +140,12 @@ After installation, reload the Web UI once so the new client module is loaded.
 6. Type `@` in the composer to reference remote files; folders can be drilled
    into with Tab or the row chevron.
 
+If the remote host's IP, username or directory changes later, open **Add
+workspace → Remote workspace** and click **Edit connection** on the saved row
+instead of removing and re-adding it. The workspace id, local placeholder and
+Sessions stay the same, so the existing conversation history continues under
+the updated connection.
+
 The plugin writes `<remote>/.dsh/` with:
 
 ```text
@@ -148,7 +171,16 @@ The plugin writes `<remote>/.dsh/` with:
 - After `turn/end`, a debounced job copies the local session artifact to the
   remote `.dsh/sessions/` folder. On startup the plugin lists that folder, imports
   missing logs into the local session store (rewriting the header `cwd` to the
-  local placeholder), and attaches the sessions to the workspace.
+  local placeholder), and attaches the sessions to the workspace. A session id
+  is only ever stored under one local project directory: if the same remote log
+  is already present under another workspace's placeholder, the import keeps the
+  existing copy and attaches nothing to the new workspace. This is what keeps
+  DSH's session listing valid and `workspaceController` available.
+- Startup runs a local duplicate-session scan and quarantine before the
+  workspace restore. Extra copies are moved (not removed) to
+  `$DSH_HOME/remote-dialog/quarantine/<timestamp>/`, and a backup of
+  `storages/workspace.json` is written before duplicate session claims are
+  removed from it.
 
 ## Limitations
 
@@ -165,9 +197,12 @@ The plugin writes `<remote>/.dsh/` with:
   an unreachable host is reported in the Host log and can be retried by opening
   the workspace picker and using **Use** on the saved workspace after the host is
   reachable.
-- The plugin does not manage remote host keys through a settings page; the first
-  observed key is pinned in the plugin data directory. Remove the workspace and
-  re-add it after a deliberate server reinstall.
+- The first observed host key is pinned in the plugin data directory. To point a
+  workspace at a new host or a reinstalled server, use **Edit connection**: it
+  re-pins the key observed for the new target and keeps the workspace id.
+- After the startup quarantine repaired a previously poisoned session store,
+  restart DSH once if its workspace service had already failed to initialise
+  during that boot.
 - File uploads and attachments are not automatically copied to the remote host.
   Use `remote_workspace action=write` or `action=exec` for transfer operations.
 
@@ -199,6 +234,19 @@ The plugin writes `<remote>/.dsh/` with:
   plugin reloads, but DSH keeps the browser boot graph of the running window. If
   the conversation notice or other UI changes do not appear after an update,
   reload the window or restart DSH once so the updated browser half loads.
+- **`workspace create failed: gateway/service-unavailable ... "workspaceController"
+  is unavailable` for both local and remote workspaces**: in older versions this
+  came from duplicate JSONL session ids created when a remote workspace was
+  removed and re-added at a new endpoint. The plugin now prevents that import,
+  and automatically quarantines existing duplicates at startup. You can check
+  `GET /api/remote-dialog/health` and run `POST /api/remote-dialog/repair`
+  manually; both report what was moved. Restart DSH once afterwards if the
+  service had already failed during the current boot. Quarantined files remain
+  under `$DSH_HOME/remote-dialog/quarantine/`.
+- **A gateway/service-unavailable error right after installing or updating**:
+  the client now waits for the workspace service to reappear and retries for up
+  to about 25 seconds. If it still fails, wait a moment and click the action
+  again; nothing was registered twice.
 
 ## Configuration
 
@@ -220,7 +268,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.1.9.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.2.0.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

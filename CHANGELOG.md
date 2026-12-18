@@ -1,5 +1,67 @@
 # Changelog
 
+## 1.2.0
+
+- Fix the persistent `gateway/service-unavailable: active Service
+  "workspaceController" is unavailable` error after a remote workspace's IP,
+  username or credentials change. Re-adding the same remote directory at a new
+  placeholder path used to import the same session id into a second local
+  project directory; DSH's JSONL listing rejects a session id that appears in
+  two project directories, which leaves its WorkspaceRegistry failed and makes
+  every local or remote workspace create fail. Imports now keep one global
+  session-id index across all project keys and never write or claim a second
+  copy. Startup also scans for and quarantines duplicates left by earlier
+  versions, and `GET /api/remote-dialog/health` / `POST
+  /api/remote-dialog/repair` expose the same check and repair on demand. Extra
+  copies and the original `workspace.json` are preserved under
+  `$DSH_HOME/remote-dialog/quarantine/`; restart DSH once if its workspace
+  service had already failed.
+- Add **Edit connection** to every saved remote workspace: change host, port,
+  username, remote directory or authentication without losing the workspace id,
+  local placeholder, Sessions or conversation history. The new target is
+  validated (probe, key install, key verification and directory stat) before
+  the durable record is rewritten; a changed host key is re-pinned, the old
+  reconnect window and pool entry are forgotten and running Agents are
+  interrupted once. Passwords are still transient and never persisted.
+- Harden the add-workspace gateway retry: wait for the Client `workspaces`
+  service to come back instead of silently skipping the retry when it is
+  undefined during a profile recomposition, and retry every transient
+  `gateway/*` code and network failure with exponential backoff for up to 25
+  seconds. Persistent gateway failures now show a localized "workspace service
+  is still reloading" message in the plugin dialog rather than DSH's raw red
+  gateway modal. A local directory-picker failure falls back to manual path
+  input with a neutral hint and a Back button instead of a red error.
+- Connection lifecycle hardening: reconfigured or removed workspaces get a new
+  supervisor generation so old reconnect windows stop; terminal errors
+  (`ssh-auth-failed`, `host-key-mismatch`, ...) no longer retry for 10 seconds;
+  a connection restored by another call is never torn down by the loop; a
+  handshake that finishes after `disconnect()` is closed instead of being
+  published as an orphan connection; probe/list connections never enter the
+  supervisor; `remove` interrupts running Agents before the local-tool guard
+  loses the workspace mapping; and the connection banner now shows the last
+  connection error.
+- `session/flush` no longer returns the SSH mirror promise: DSH awaits every
+  flush listener at its durability checkpoints, so a dead remote host could
+  stall turns for the 20-second connect timeout. Mirroring is now queued as a
+  background best-effort snapshot and skipped while the connection is not
+  healthy. Disconnected workspaces also answer `@` mention queries immediately
+  instead of holding them behind SSH. The connection notice stops polling for
+  local Sessions, polls every 10 seconds while healthy (1 second while
+  reconnecting), and pauses while the page is hidden.
+- Performance: add-workspace setup now inspects the host and installs the plugin
+  key over one SSH connection, reuses the directory-check connection for the
+  session import, and lists directories through one pooled connection instead of
+  probe + list. SFTP subsystem opens are deduplicated, directories are cached
+  with a stat-first `mkdirp` fast path (a session write no longer re-walks every
+  ancestor directory), `readFile` accepts the listing's known size, a mirrored
+  filename's session id short-circuits already-local imports without a
+  download, the no-op compression directory walk was removed, forced syncs are
+  serialized, and mention queries cache raw directory listings and the workspace
+  tree with shared in-flight loads.
+- Tests: add duplicate-session/repair, connection edit, pool generation/cache,
+  gateway retry, mention cache, supervisor retry/forget and host flush coverage
+  (139 tests total).
+
 ## 1.1.9
 
 - Fix the remaining in-place install/update activation failure: while pnpm swaps

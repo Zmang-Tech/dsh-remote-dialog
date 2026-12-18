@@ -1,5 +1,6 @@
 /** Host half of dsh-remote-dialog. */
 
+import path from 'node:path'
 import { RemoteWorkspaceError, messageOf } from './lib/util.js'
 import {
   RemoteWorkspaceStore, displayTitle, resolveDataDir, resolveSessionsRoot,
@@ -10,6 +11,7 @@ import { SessionMirror } from './lib/remote-sessions.js'
 import { createHandlers } from './lib/routes.js'
 import { createRemoteWorkspaceTool } from './lib/tools.js'
 import { ensureAllWorkspaceEntities, workspaceForSession } from './lib/registry.js'
+import { projectOfWorkspacePath, repairSessionConflicts, scanSessionHealth } from './lib/session-repair.js'
 
 /** Plugin row name. */
 export const name = 'remote-dialog'
@@ -138,6 +140,8 @@ export async function apply(ctx) {
   })
 
   // Mirror a Session to the remote workspace shortly after each completed turn.
+  // Background syncs are best-effort and never start while the connection is
+  // known to be down; an explicit user action is what reconnects.
   const syncTimers = new Map()
   const scheduleSync = (sessionId, record, delayMs = 1200) => {
     const key = String(sessionId)
@@ -145,6 +149,9 @@ export async function apply(ctx) {
     if (previous !== undefined) clearTimeout(previous)
     const timer = setTimeout(() => {
       syncTimers.delete(key)
+      // A timer queued before remove() still holds the old record object.
+      if (store.get(record.id) === undefined) return
+      if (monitor.stateOf(record.id).status !== 'connected') return
       void mirror.syncSession(sessionId, record, { force: true }).catch(error => {
         logger.warn?.(`[remote-dialog] background session sync failed: ${messageOf(error)}`)
       })
@@ -155,17 +162,27 @@ export async function apply(ctx) {
 
   ctx.on('session/event', (session, event) => {
     if (event?.type !== 'turn/end') return
-    const record = store.findByLocalPath(session.header?.cwd)
-    if (record === undefined) return
-    scheduleSync(session.id, record)
+    try {
+      const record = store.findByLocalPath(session.header?.cwd)
+      if (record === undefined) return
+      scheduleSync(session.id, record)
+    } catch (error) {
+      logger.warn?.(`[remote-dialog] cannot schedule session sync: ${messageOf(error)}`)
+    }
   })
 
+  // Mirroring is best-effort, while `session/flush` is DSH's awaited durability
+  // barrier. Returning a promise that waits for SSH (up to the 20 s connect
+  // timeout on a dead host) stalled the checkpoint pipeline and the UI after a
+  // dropped connection. Queue a background snapshot and release the barrier
+  // immediately instead.
   ctx.on('session/flush', session => {
-    const record = store.findByLocalPath(session.header?.cwd)
-    if (record === undefined) return undefined
-    return mirror.syncSession(session.id, record).catch(error => {
-      logger.warn?.(`[remote-dialog] flush sync failed: ${messageOf(error)}`)
-    })
+    try {
+      const record = store.findByLocalPath(session.header?.cwd)
+      if (record !== undefined) scheduleSync(session.id, record, 0)
+    } catch (error) {
+      logger.warn?.(`[remote-dialog] cannot schedule flush sync: ${messageOf(error)}`)
+    }
   })
 
   ctx.effect(() => () => {
@@ -209,9 +226,48 @@ export async function apply(ctx) {
       })()
     })
   }
+  /**
+   * Quarantine duplicate local session artefacts before the workspace restore.
+   *
+   * A remove + re-add at a changed endpoint used to import the same remote
+   * session id under a second placeholder path. DSH's JSONL listing then throws
+   * on the duplicate id, WorkspaceRegistry stays failed and every workspace
+   * create (local or remote) answers `gateway/service-unavailable`. Moving the
+   * extra copy to the plugin's quarantine directory makes the next registry
+   * start healthy again; nothing is deleted. Runs before and independently of
+   * the workspaceRegistry-dependent restore, because a poisoned registry never
+   * reaches that injection callback.
+   */
+  const repairDuplicateSessions = async () => {
+    try {
+      const workspaceFile = path.join(path.dirname(sessionsRoot), 'storages', 'workspace.json')
+      const health = await scanSessionHealth({ sessionsRoot, workspaceFile })
+      if (health.healthy) return
+      const preferredProjects = store.list()
+        .slice()
+        .sort((left, right) => String(right.updatedAt ?? '').localeCompare(String(left.updatedAt ?? '')))
+        .map(item => projectOfWorkspacePath(item.localPath))
+      const result = await repairSessionConflicts({
+        sessionsRoot,
+        workspaceFile,
+        quarantineRoot: path.join(dataDir, 'quarantine'),
+        preferredProjects,
+      })
+      if (result.repaired) {
+        logger.warn?.(`[remote-dialog] quarantined ${result.moved.length} duplicate session artefact(s) and fixed ${result.claimsRepaired} workspace claim(s); restart DSH if the workspace services remain unavailable`)
+      }
+    } catch (error) {
+      logger.warn?.(`[remote-dialog] session conflict repair failed: ${messageOf(error)}`)
+    }
+  }
+
   // One macrotask lets the current fiber settle first, so not even the first
-  // restore step can hold up the composition that mounts this plugin.
-  const restoreTimer = setImmediate(restore)
+  // restore step can hold up the composition that mounts this plugin. Session
+  // repair runs before the restore and must not wait for workspaceRegistry:
+  // a duplicate artefact is exactly what leaves that service unavailable.
+  const restoreTimer = setImmediate(() => {
+    void repairDuplicateSessions().then(() => { restore() })
+  })
   restoreTimer.unref?.()
   ctx.effect(() => () => clearImmediate(restoreTimer), 'remote-dialog: startup restore')
 

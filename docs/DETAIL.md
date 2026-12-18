@@ -6,7 +6,7 @@ runs on the remote machine; the conversation and its history remain in DSH.
 ## Screenshots
 
 **Add a remote workspace.** The Add workspace action offers both remote and
-local directories; saved remote workspaces can be used or removed.
+local directories; saved remote workspaces can be used, edited or removed.
 
 ![Add remote workspace dialog](../images/add-remote-dialog.png)
 
@@ -48,6 +48,49 @@ Registering the Workspace is retried for a few seconds, because installing or
 updating a plugin recomposes the Host profile and its workspace services can be
 briefly unavailable. A failure that survives the retries is reported in the
 plugin's own dialog and leaves it open, so it can be retried without leaving DSH.
+
+## Edit a saved connection
+
+Each saved remote workspace also exposes **Edit connection**. Enter the new
+host/IP, port, username, remote directory and transient credentials (password,
+key path or key passphrase). Before the durable record changes, the Host
+probes the new target, installs the plugin public key, verifies that the key
+authenticates, and confirms the directory exists. Only after all four checks
+succeed are the connection fields and host-key fingerprint rewritten and the
+automatic title refreshed; the workspace id, placeholder path and Sessions are
+unchanged. Running Agents in that workspace are interrupted once, the old
+reconnect window is forgotten and the old pooled client, mirror bootstrap and
+mention caches are dropped. A changed host key is pinned from the newly
+validated target instead of failing against the old pin.
+
+The dialog never writes passwords or passphrases to disk. If the edited target
+is another saved workspace's exact host/port/user/directory, the update is
+rejected before any SSH handshake.
+
+## Duplicate session protection
+
+DSH identifies a session globally by its header id and rejects a JSONL store in
+which the same session id exists under two local project directories. Re-adding
+a remote directory at a new endpoint used to import the same remote `.dsh`
+session into the new placeholder's project directory, making DSH's session
+listing throw during `WorkspaceRegistry` startup. `workspaceController` then
+stayed unavailable and every local or remote workspace creation failed with
+`gateway/service-unavailable`.
+
+The importer now builds one index of every local session id across all project
+directories before writing anything. A session id that already exists anywhere
+is never written again or attached to a second workspace; the existing copy is
+kept. Startup runs the same scan and, when duplicates exist, quarantines the
+extra copies to `$DSH_HOME/remote-dialog/quarantine/<timestamp>/sessions/`,
+preferring the copy belonging to the most recently updated workspace (or to an
+existing workspace claim). Duplicate session claims in
+`$DSH_HOME/storages/workspace.json` are removed from the losing workspace after
+backing the file up into the same quarantine directory. Nothing is deleted;
+restart DSH once if its workspace service had already failed during that boot.
+
+`GET /api/remote-dialog/health` reports duplicate session directories and
+duplicate claims. `POST /api/remote-dialog/repair` performs the quarantine and
+claim repair on demand and is idempotent.
 
 ## Work in the remote Session
 
@@ -92,7 +135,13 @@ At DSH startup and when a remote workspace is added, the plugin reads this folde
 and imports logs that do not exist locally. Imported logs get the local
 placeholder path in their header `cwd`, are written into the local JSONL session
 store, and are attached to the Workspace, so their rows appear under the remote
-workspace.
+workspace. An entry whose session id already exists under another local project
+key is skipped without a download (plugin-written names encode the id) so it
+can never create the duplicate that breaks DSH's listing. `session/flush` only
+queues the mirror snapshot: DSH awaits every flush listener at its durability
+checkpoints, so returning the SSH promise could block a turn for the full
+20-second connect timeout on a dead host. Background syncs run only while the
+connection is healthy.
 
 ## Data and credentials
 
@@ -126,15 +175,27 @@ and the `ConnectionSupervisor`:
 3. on success marks the workspace `connected` (`restoredAt` recorded); on
    failure marks it `disconnected` with the last error.
 
+Terminal errors (`ssh-auth-failed`, `host-key-mismatch`, unreadable key, broken
+ssh2 binding) end the window after one attempt instead of repeating rejected
+handshakes for ten seconds. Editing or removing a workspace bumps its
+supervisor generation, so a reconnect window for the old target stops; a
+connection restored by any other call also stops the loop without being torn
+down. A handshake that completes after an intentional `disconnect()` is closed
+immediately rather than published as an orphan. Probe/list/stat connections are
+marked ephemeral and never enter the supervisor.
+
 In-flight `exec` and SFTP operations reject as soon as the client closes, so the
 interrupted turn does not wait for a dead socket. The conversation composer
 (`conversation.composer.dock`) polls
 `GET /api/remote-dialog/connection?sessionId=…`: while reconnecting it shows a
-progress notice, and after the 10 second window it shows
+progress notice plus the last connection error, and after the 10 second window it shows
 "Remote connection lost. Please reconnect." with a **Reconnect** button that
 calls `POST /api/remote-dialog/reconnect` for another 10 second attempt. A
 successful reconnect (automatic, manual or triggered by a later tool call) clears
-the notice and briefly shows "Remote connection restored".
+the notice and briefly shows "Remote connection restored". Polling stops for
+local Sessions, runs every 10 seconds while healthy and every second while
+reconnecting, and pauses while the page is hidden. A disconnected workspace
+answers `@` mention queries immediately instead of waiting behind SSH.
 
 ## Limitations
 
@@ -142,6 +203,10 @@ the notice and briefly shows "Remote connection restored".
 - The local file tree, terminal and diff panels do not follow the remote host.
 - Conversation mirroring is a per-turn snapshot; the local log is authoritative.
 - Existing local sessions are never overwritten by an import.
+- A session id is stored in only one local project directory; if a remote log
+  already exists under another workspace's placeholder, it is not re-imported
+  into the new one. Use **Edit connection** to keep the same placeholder when
+  the endpoint changes.
 - Attachments are not uploaded automatically.
 
 ## Troubleshooting
