@@ -12,6 +12,7 @@ import { createHandlers } from './lib/routes.js'
 import { createRemoteWorkspaceTool } from './lib/tools.js'
 import { ensureAllWorkspaceEntities, workspaceForSession } from './lib/registry.js'
 import { projectOfWorkspacePath, repairSessionConflicts, scanSessionHealth } from './lib/session-repair.js'
+import { createWorkspaceDeletionTracker } from './lib/workspace-deletion.js'
 
 /** Plugin row name. */
 export const name = 'remote-dialog'
@@ -85,6 +86,22 @@ export async function apply(ctx) {
   const mirror = new SessionMirror({ ctx, store, ssh, logger, sessionsRoot })
   const handlers = createHandlers({ ctx, store, ssh, mirror, logger, monitor })
 
+  // DSH's own sidebar "Delete workspace" removes the Workspace registration
+  // without calling this plugin. Track the Workspace entity id -> path so the
+  // matching saved connection becomes `detached` (keeping its sessions under
+  // DSH's ungrouped bucket) instead of being recreated at the next startup.
+  const deletionTracker = createWorkspaceDeletionTracker({ store, monitor, ssh, mirror, logger })
+  ctx.inject(['workspaceRegistry'], child => {
+    try {
+      deletionTracker.remember(child.workspaceRegistry.list())
+    } catch {
+      // The listener and the restore snapshot will seed the map shortly.
+    }
+  })
+  ctx.on('domain/changed', change => {
+    void deletionTracker.sync(change)
+  })
+
   // Browser routes belong to this plugin's effect lifetime.
   ctx.effect(() => {
     const disposers = handlers.register()
@@ -151,6 +168,7 @@ export async function apply(ctx) {
       syncTimers.delete(key)
       // A timer queued before remove() still holds the old record object.
       if (store.get(record.id) === undefined) return
+      if (record.detached === true) return
       if (monitor.stateOf(record.id).status !== 'connected') return
       void mirror.syncSession(sessionId, record, { force: true }).catch(error => {
         logger.warn?.(`[remote-dialog] background session sync failed: ${messageOf(error)}`)
@@ -212,6 +230,7 @@ export async function apply(ctx) {
       void (async () => {
         try {
           const entities = await ensureAllWorkspaceEntities(ctx, store, logger)
+          deletionTracker.remember([...entities.values()])
           if (entities.size > 0) {
             const results = await mirror.importAll(entities)
             const imported = results.reduce((sum, item) => sum + (item.imported ?? 0), 0)

@@ -1,6 +1,6 @@
 {
   "name": "dsh-remote-dialog",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Remote SSH workspaces for DeepSeek Harness: add a remote directory as a workspace, run shell commands and file operations on the remote machine, mention remote files with @, and keep conversation logs in the remote workspace's .dsh directory.",
   "license": "Apache-2.0",
   "author": {

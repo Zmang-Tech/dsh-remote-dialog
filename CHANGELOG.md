@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.1
+
+- Fix the state left behind by DSH's own sidebar **Delete workspace** action.
+  That action removes the DSH Workspace registration without calling this
+  plugin, so its saved connection stayed active and the next startup silently
+  re-created the workspace, while the existing Sessions were shown under DSH's
+  "未分组" (Ungrouped) bucket. The Host now observes `domain/changed` for the
+  workspace table: when a remote workspace is deleted from DSH, its saved
+  connection is marked `detached`, its reconnect window/pool/mirror cache are
+  dropped and running Agents are interrupted. Startup no longer re-creates
+  detached workspaces, and the saved list marks them **未关联 / Detached**.
+- Restore Session grouping after deletion: `POST /api/remote-dialog/activate`
+  (used by **Use** in the saved list) re-registers the placeholder and
+  reattaches the local Sessions belonging to that placeholder. The attach step
+  is local-only (no SSH wait), validates the stored header through DSH's own
+  `attachSession`, skips sessions claimed by another workspace, and also runs
+  whenever a workspace entity is ensured (startup recovery, edit, add, refresh).
+  Editing a detached connection or refreshing it clears `detached` as well.
+- The **Remove** confirmation now explains that DSH keeps the Sessions and
+  shows them under "未分组", and that **Use** in the saved list can restore their
+  grouping later.
+- If a workspace was deleted with 1.2.0 (before the `detached` marker existed),
+  updating to 1.2.1 restores the registration and reattaches its local Sessions
+  on the next plugin activation; use **Remove** in the Add-workspace dialog to
+  delete the saved connection instead.
+- Tests: add workspace-deletion tracker and activation/reattach coverage (146
+  tests total).
+
 ## 1.2.0
 
 - Fix the persistent `gateway/service-unavailable: active Service

@@ -69,6 +69,14 @@ enable switch. The detail page is generated from the package documentation.
   target, running Agents are interrupted once, and the old connection's retry
   window and caches are discarded. Passwords and key passphrases are used only
   for that validation and are never written to disk.
+- **DSH-side deletion is reconciled**: deleting a remote workspace through DSH's
+  own sidebar action removes only the DSH Workspace registration, so its saved
+  connection is marked **Detached** and startup will not silently re-create the
+  workspace. DSH keeps the Session logs and shows them under **Ungrouped**;
+  **Use** on the saved row re-registers the placeholder and reattaches those
+  local Sessions without waiting for SSH. The plugin's own **Remove** action
+  deletes the saved connection too, while also keeping the Session logs (DSH
+  shows them under Ungrouped as well).
 - **Connection-loss recovery**: if the SSH transport drops while a Session is
   running, the plugin immediately interrupts the active Session (including
   subagents), retries the connection for up to 10 seconds, and otherwise shows a
@@ -145,6 +153,13 @@ workspace → Remote workspace** and click **Edit connection** on the saved row
 instead of removing and re-adding it. The workspace id, local placeholder and
 Sessions stay the same, so the existing conversation history continues under
 the updated connection.
+
+Deleting a remote workspace from DSH's own sidebar keeps its Session logs and
+moves them under **Ungrouped** (DSH's workspace-delete semantics). The plugin
+marks the saved connection **Detached** instead of recreating the workspace on
+the next start. Open **Add workspace → Remote workspace**, find the saved row
+and click **Use** to re-register the workspace and bring its Sessions back under
+it. To delete the saved connection as well, use **Remove** in that dialog.
 
 The plugin writes `<remote>/.dsh/` with:
 
@@ -247,6 +262,13 @@ The plugin writes `<remote>/.dsh/` with:
   the client now waits for the workspace service to reappear and retries for up
   to about 25 seconds. If it still fails, wait a moment and click the action
   again; nothing was registered twice.
+- **The conversation moved to "Ungrouped" after deleting a remote workspace**:
+  DSH keeps Session logs when a Workspace registration is removed, so they are
+  listed under its ungrouped bucket. The files are intact. Open **Add workspace
+  → Remote workspace**; the saved connection is marked **Detached** and **Use**
+  re-registers its placeholder and reattaches the Sessions (no SSH connection is
+  needed for that click). A deleted workspace is not recreated at startup until
+  you use it again.
 
 ## Configuration
 
@@ -268,7 +290,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.2.0.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.2.1.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

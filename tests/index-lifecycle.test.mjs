@@ -79,6 +79,7 @@ test('apply wires routes and the flush listener without awaiting a remote mirror
   try {
     assert.equal(typeof harness.listeners.get('session/event'), 'function')
     assert.equal(typeof harness.listeners.get('session/flush'), 'function')
+    assert.equal(typeof harness.listeners.get('domain/changed'), 'function', 'DSH workspace deletions are observed')
 
     const session = { id: 'session-flush', header: { cwd: localPath } }
     const started = Date.now()

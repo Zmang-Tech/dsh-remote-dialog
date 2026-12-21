@@ -68,7 +68,8 @@ window.__ModuleLoader__.load({
       refresh: '刷新',
       retry: '重试',
       addAnother: '再添加一个',
-      removeConfirm: '从工作区列表移除这个远程工作区？远程文件和已保存的会话不会被删除。',
+      removeConfirm: '从工作区列表移除这个远程工作区？远程文件不会被删除；该工作区的会话会保留并显示在 DSH 的“未分组”中。之后可在已保存列表中点击“使用”恢复分组。',
+      detached: '未关联',
       connectionLost: '远程连接已断开',
       reconnecting: '远程连接已断开，正在重新连接…',
       reconnectAutoHint: '（最多尝试 10 秒）',
@@ -142,7 +143,8 @@ window.__ModuleLoader__.load({
       refresh: 'Refresh',
       retry: 'Retry',
       addAnother: 'Add another',
-      removeConfirm: 'Remove this remote workspace from the workspace list? Remote files and saved conversations are not deleted.',
+      removeConfirm: 'Remove this remote workspace from the workspace list? Remote files are not deleted; its sessions are kept and shown under Ungrouped. Use in the saved list restores their grouping.',
+      detached: 'Detached',
       connectionLost: 'Remote connection lost',
       reconnecting: 'Remote connection lost. Reconnecting…',
       reconnectAutoHint: ' (trying for up to 10 seconds)',
@@ -523,6 +525,19 @@ window.__ModuleLoader__.load({
       }, [currentPath, form, commitPicked, t])
 
       const useSaved = useCallback(async workspace => {
+        setError('')
+        setHint('')
+        setSaving(true)
+        try {
+          // Re-register the placeholder and reattach local Sessions that DSH
+          // moved to Ungrouped after its own workspace delete. Local-only, so a
+          // disconnected host does not block this click.
+          await api('activate', { method: 'POST', body: { workspaceId: workspace.id } })
+        } catch (caught) {
+          setSaving(false)
+          setError(caught.message || String(caught))
+          return
+        }
         await commitPicked(workspace.localPath)
       }, [commitPicked])
 
@@ -733,7 +748,7 @@ window.__ModuleLoader__.load({
               },
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, workspace.title || workspace.remotePath),
-                  h('div', { style: { ...theme.muted, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `${workspace.username}@${workspace.host}:${workspace.remotePath}`),
+                  h('div', { style: { ...theme.muted, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `${workspace.username}@${workspace.host}:${workspace.remotePath}${workspace.detached === true ? ` · ${t('detached')}` : ''}`),
                 ),
                 h('button', { style: theme.primary, onClick: () => useSaved(workspace) }, t('use')),
                 h('button', { style: theme.button, onClick: () => startEdit(workspace) }, t('edit')),

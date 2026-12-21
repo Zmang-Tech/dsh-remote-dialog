@@ -67,6 +67,30 @@ The dialog never writes passwords or passphrases to disk. If the edited target
 is another saved workspace's exact host/port/user/directory, the update is
 rejected before any SSH handshake.
 
+## Delete from DSH vs. remove the saved connection
+
+DSH's own sidebar **Delete workspace** removes only the Workspace registration
+(`workspace.json`); it keeps every Session log and shows those Sessions under
+the ungrouped bucket (未分组). It does not call plugins. The Host therefore
+listens to `domain/changed` for the `workspace` domain: when the entity for a
+remote placeholder disappears, the saved connection is marked `detached`, its
+reconnect window, pooled connection and mirror cache are dropped and running
+Agents are interrupted once. Startup skips detached records, so a Workspace the
+operator removed is not silently re-created at the next launch. The saved list
+shows it as **Detached / 未关联**.
+
+`POST /api/remote-dialog/activate` (called by **Use**) re-registers the
+placeholder, clears `detached`, and reattaches the local Sessions stored under
+that placeholder's project key. Attaching is local-only and validates each
+stored header through DSH's `attachSession`; sessions already claimed by another
+Workspace are skipped. The same reattach runs whenever an entity is ensured
+(startup recovery, Edit, Add, Refresh). Editing or refreshing a detached
+connection also clears the flag.
+
+The plugin dialog's **Remove** action deletes the saved connection as well as
+the DSH Workspace registration, while still keeping Session logs (so DSH shows
+them under ungrouped as well). Its confirmation now states this explicitly.
+
 ## Duplicate session protection
 
 DSH identifies a session globally by its header id and rejects a JSONL store in

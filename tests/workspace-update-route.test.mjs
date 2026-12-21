@@ -112,6 +112,7 @@ async function makeHarness(t, { withWorkspace = true } = {}) {
 test('update changes host/port/user/path in place and keeps the workspace id and placeholder', async t => {
   const h = await makeHarness(t)
   const original = { ...h.workspace }
+  await h.store.update(original.id, { detached: true })
   const { status, body } = await h.post('update', {
     workspaceId: original.id, host: '10.0.0.2', port: 2222, username: 'ubuntu',
     authType: 'password', password: 'transient-only', remotePath: '/srv/app',
@@ -130,12 +131,14 @@ test('update changes host/port/user/path in place and keeps the workspace id and
   assert.equal(updated.title, 'app · ubuntu@10.0.0.2')
   assert.equal(updated.password, undefined)
   assert.equal(updated.passphrase, undefined)
+  assert.equal(updated.detached, false, 'editing a detached connection reactivates the workspace')
 
   const stored = h.store.get(original.id)
   assert.equal(stored.host, '10.0.0.2')
   assert.equal(stored.port, 2222)
   assert.equal(stored.username, 'ubuntu')
   assert.equal(stored.hostFingerprint, 'SHA256:new')
+  assert.equal(stored.detached, false)
   assert.equal('password' in stored, false)
 
   assert.ok(h.calls.indexOf('probeAndInstall') < h.calls.indexOf('verifyKey'))
