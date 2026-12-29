@@ -960,6 +960,10 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'remote-dialog: dictionaries')
         const t = ctx.locale.bind(NS)
 
+        // DSH 0.4 declares a fourth hole, workspace.dialogs.directoryFlow, for
+        // the Edit workspace dialog's "Add folder". That owner appends a local
+        // folder to an existing workspace environment instead of creating a
+        // workspace, so it is intentionally left to the shipped local picker.
         const holes = [
           'sidebar.workspaces.directoryFlow',
           'conversation.hero.workspace.directoryFlow',
@@ -967,11 +971,11 @@ window.__ModuleLoader__.load({
         ]
         for (const hole of holes) {
           // A lower number has higher shadowing priority. Shadow the shipped
-          // directory-picker outlet so Add workspace reaches this combined
-          // local/remote flow instead of the local-only chooser. Each hole owns
-          // its own effect and tolerates a conflicting registration (for
-          // example a second copy of this plugin loaded from another profile
-          // path): one failed surface must not unpack the others.
+          // directory-picker outlet (priority 0) so Add workspace reaches this
+          // combined local/remote flow instead of the local-only chooser. Each
+          // hole owns its own effect and tolerates a conflicting registration
+          // (for example a second copy of this plugin loaded from another
+          // profile path): one failed surface must not unpack the others.
           try {
             ctx.effect(() => ctx.slots.inject(hole, () => ctx.slots.register(
               { name: hole, priority: -100 },

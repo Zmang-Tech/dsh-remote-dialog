@@ -60,6 +60,7 @@ async function makeHarness(t, { withWorkspace = true } = {}) {
     async ensure() { calls.push('ensure'); return { fingerprint: 'SHA256:new' } },
     async exec() { return { stdout: '/home/ubuntu\n', stderr: '', code: 0 } },
     async list() { return [] },
+    async exec() { return { stdout: '', stderr: '', code: 0 } },
     disconnect(id) { calls.push(`disconnect:${id}`) },
   }
   const monitor = {
@@ -72,16 +73,62 @@ async function makeHarness(t, { withWorkspace = true } = {}) {
   const mirror = {
     async importWorkspace(target) { mirrorEvents.push(`import:${target.id}`); return { imported: 0, skipped: 0, failed: 0 } },
     forgetWorkspace(id) { mirrorEvents.push(`forget:${id}`) },
+    async syncSession(sessionId) { mirrorEvents.push(`sync:${sessionId}`); return { synced: 1 } },
   }
   const registryEntities = new Map()
+  const environments = new Map()
+  const createdEntities = []
+  const deletedEntityIds = []
+  let entitySeq = 0
+  const newEntity = ({ mainDirectory, title = 'workspace', extraDirectories = [], sessionIds = [] }) => {
+    entitySeq += 1
+    const entity = {
+      id: `ws-${entitySeq}`, title, sessionIds: [...sessionIds],
+      defaultEnvironmentId: `env-${entitySeq}`,
+      setTitle: async value => { entity.title = value },
+      attachSession: async id => { if (!entity.sessionIds.includes(id)) entity.sessionIds.push(id) },
+    }
+    environments.set(entity.defaultEnvironmentId, {
+      resources: [
+        { kind: 'dir', path: mainDirectory },
+        ...extraDirectories.map(directory => ({ kind: 'dir', path: directory })),
+      ],
+    })
+    return entity
+  }
   const registry = {
-    async resolveByPath(localPath) { return registryEntities.get(localPath) },
+    entities: registryEntities,
+    environments,
+    async resolveByPath(localPath) {
+      // DSH 0.4 only matches the main directory of a workspace environment.
+      for (const entity of registryEntities.values()) {
+        const main = environments.get(entity.defaultEnvironmentId)?.resources?.[0]?.path
+        if (main === localPath) return entity
+      }
+      return undefined
+    },
     async create(localPath, title) {
-      const entity = { id: `ws-${registryEntities.size + 1}`, path: localPath, title, setTitle: async value => { entity.title = value }, attachSession: async () => {} }
+      createdEntities.push({ localPath, title })
+      const entity = newEntity({ mainDirectory: localPath, title })
       registryEntities.set(localPath, entity)
       return entity
     },
-    async delete(id) { return true },
+    list: () => [...registryEntities.values()],
+    async delete(id) {
+      deletedEntityIds.push(id)
+      for (const [key, entity] of [...registryEntities.entries()]) {
+        if (entity.id === id) {
+          registryEntities.delete(key)
+          environments.delete(entity.defaultEnvironmentId)
+        }
+      }
+      return true
+    },
+  }
+  const addEntity = ({ mainDirectory, title = 'workspace', extraDirectories = [], sessionIds = [] }) => {
+    const entity = newEntity({ mainDirectory, title, extraDirectories, sessionIds })
+    registryEntities.set(mainDirectory, entity)
+    return entity
   }
   const sessions = new Map()
   const ctx = {
@@ -106,7 +153,11 @@ async function makeHarness(t, { withWorkspace = true } = {}) {
     const response = await handlers[route](request)
     return { status: response.status, body: await response.json() }
   }
-  return { root, dataDir, sessionsRoot, store, workspace, handlers, routes, calls, monitorEvents, mirrorEvents, logs, post, setStat: value => { statOutcome = value } }
+  return {
+    root, dataDir, sessionsRoot, store, workspace, handlers, routes, calls, monitorEvents, mirrorEvents, logs, post,
+    setStat: value => { statOutcome = value },
+    sessions, environments, createdEntities, deletedEntityIds, addEntity,
+  }
 }
 
 test('update changes host/port/user/path in place and keeps the workspace id and placeholder', async t => {
@@ -243,4 +294,72 @@ test('health and repair routes report and quarantine duplicate session artifacts
 
   const after = await (await h.handlers.health({ url: 'http://127.0.0.1/api/remote-dialog/health' })).json()
   assert.equal(after.value.healthy, true)
+})
+
+test('remove deletes a multi-folder workspace entity whose secondary folder is the placeholder', async t => {
+  const h = await makeHarness(t)
+  const mainDirectory = path.join(h.root, 'local-project')
+  await fs.mkdir(mainDirectory, { recursive: true })
+  const entity = h.addEntity({
+    mainDirectory,
+    extraDirectories: [h.workspace.localPath],
+    title: h.workspace.title,
+  })
+
+  const activated = await h.post('activate', { workspaceId: h.workspace.id })
+  assert.equal(activated.status, 200)
+  assert.equal(activated.body.value.entityId, entity.id, 'activate reuses the multi-folder entity')
+  assert.equal(h.createdEntities.length, 0, 'the secondary folder does not create a duplicate entity')
+
+  const { status, body } = await h.post('remove', { workspaceId: h.workspace.id })
+  assert.equal(status, 200)
+  assert.equal(body.value.removed, true)
+  assert.deepEqual(h.deletedEntityIds, [entity.id], 'remove deletes the owning multi-folder entity')
+  assert.equal(h.environments.size, 0)
+  assert.equal(h.store.get(h.workspace.id), undefined)
+})
+
+test('session routes resolve a member Session by workspace membership when header.cwd is stale', async t => {
+  const h = await makeHarness(t)
+  h.addEntity({
+    mainDirectory: path.join(h.root, 'local-project'),
+    extraDirectories: [h.workspace.localPath],
+    title: h.workspace.title,
+    sessionIds: ['session-stale'],
+  })
+  h.sessions.set('session-stale', { id: 'session-stale', header: { cwd: path.join(h.root, 'stale-local-cwd') } })
+
+  const infoResponse = await h.handlers.sessionInfo({ url: 'http://127.0.0.1/api/remote-dialog/session?sessionId=session-stale', headers: { get: () => null } })
+  const info = await infoResponse.json()
+  assert.equal(infoResponse.status, 200)
+  assert.equal(info.value.workspace?.id, h.workspace.id)
+
+  const connectionResponse = await h.handlers.connection({ url: 'http://127.0.0.1/api/remote-dialog/connection?sessionId=session-stale', headers: { get: () => null } })
+  const connection = await connectionResponse.json()
+  assert.equal(connectionResponse.status, 200)
+  assert.equal(connection.value.workspace?.id, h.workspace.id)
+  assert.equal(connection.value.connection.status, 'connected')
+})
+
+test('sync and mentions select member Sessions by workspace membership when header.cwd is stale', async t => {
+  const h = await makeHarness(t)
+  h.addEntity({
+    mainDirectory: path.join(h.root, 'local-project'),
+    extraDirectories: [h.workspace.localPath],
+    sessionIds: ['session-stale'],
+  })
+  h.sessions.set('session-stale', { id: 'session-stale', header: { cwd: path.join(h.root, 'stale-local-cwd') } })
+  h.sessions.set('session-local', { id: 'session-local', header: { cwd: path.join(h.root, 'some-local-folder') } })
+
+  const { status, body } = await h.post('sync', { workspaceId: h.workspace.id })
+  assert.equal(status, 200)
+  assert.deepEqual(body.value.results.map(result => result.sessionId), ['session-stale'])
+  assert.ok(h.mirrorEvents.includes('sync:session-stale'))
+  assert.equal(h.mirrorEvents.includes('sync:session-local'), false)
+
+  const response = await h.handlers.mentions({ url: 'http://127.0.0.1/api/remote-dialog/mentions?sessionId=session-stale&q=', headers: { get: () => null } })
+  const mentions = await response.json()
+  assert.equal(response.status, 200)
+  assert.equal(mentions.value.workspace?.id, h.workspace.id)
+  assert.equal(mentions.value.workspace?.root, h.workspace.remotePath)
 })

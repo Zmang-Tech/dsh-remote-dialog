@@ -24,7 +24,9 @@ description and enable switch.
 
 ## What the plugin adds
 
-- A **Remote workspace** option in every Workspace directory picker.
+- A **Remote workspace** option in the sidebar, empty-state and Workspace-picker
+  Add-workspace flows. DSH 0.4's Edit workspace **Add folder** hole stays with
+  the shipped local directory picker.
 - A `remote_workspace` agent tool for remote shell commands and file operations.
 - A `@` reference source that lists files and directories in the current remote
   workspace.
@@ -43,6 +45,15 @@ The plugin creates a local placeholder directory under
 `$DSH_HOME/remote-dialog/workspaces/<id>/`. The Workspace registry points at
 that placeholder, while the Session's tool calls are routed by
 `remote_workspace` to the real remote directory.
+
+DSH 0.4 stores a Workspace's folders in its version 3 environment record. The
+plugin matches its placeholder against any folder of that environment, and
+resolves a Session's remote Workspace by DSH workspace membership (`sessionIds`)
+first, falling back to the Session header's `cwd`. Editing a Workspace's folders
+or main folder in DSH's Edit workspace dialog therefore keeps the same Workspace
+registration and remote mapping. The Edit workspace dialog's **Add folder**
+action uses DSH's shipped local directory picker; remote directories are
+connected through the plugin's own **Add workspace** flow.
 
 Registering the Workspace is retried for a few seconds, because installing or
 updating a plugin recomposes the Host profile and its workspace services can be
@@ -72,10 +83,13 @@ rejected before any SSH handshake.
 DSH's own sidebar **Delete workspace** removes only the Workspace registration
 (`workspace.json`); it keeps every Session log and shows those Sessions under
 the ungrouped bucket (未分组). It does not call plugins. The Host therefore
-listens to `domain/changed` for the `workspace` domain: when the entity for a
-remote placeholder disappears, the saved connection is marked `detached`, its
-reconnect window, pooled connection and mirror cache are dropped and running
-Agents are interrupted once. Startup skips detached records, so a Workspace the
+listens to `domain/changed` for the `workspace` domain: it tracks the version 3
+`environments` and `workspaces` tables (an environment is written before the
+Workspace record and deleted after it), and when the entity for a remote
+placeholder disappears (from any folder of its environment, not only the main
+one), the saved connection is marked `detached`, its reconnect window, pooled
+connection and mirror cache are dropped and running Agents are interrupted
+once. Startup skips detached records, so a Workspace the
 operator removed is not silently re-created at the next launch. The saved list
 shows it as **Detached / 未关联**.
 

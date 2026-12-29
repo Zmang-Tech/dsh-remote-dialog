@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.3.0
+
+- Re-adapt the plugin to DeepSeek Harness `0.4.0-rc.1` (the previous
+  `engines.dsh` range `^0.3.0-rc.1` rejected 0.4 and left the bundle
+  incompatible/not running in the Plugin Manager). `engines.dsh` is now
+  `^0.4.0-rc.1`; DSH 0.3 users should stay on 1.2.1.
+- Adapt to the DSH 0.4 version 3 workspace domain. A Workspace now owns an
+  environment (`defaultEnvironmentId` -> `environments` table) whose
+  `resources` list its folders, instead of a single `path`. DSH-side deletion
+  tracking now consumes `domain/changed` for both the `environments` and
+  `workspaces` tables, handles the 0.4 write order (environment before workspace
+  record; workspace record deleted before environment), matches every folder of
+  a multi-folder environment (not only the main folder), and still understands
+  legacy version 2 `path` payloads.
+- Workspace registration, reuse and removal now find a Workspace by any folder
+  of its default environment, so a multi-folder Workspace whose placeholder is a
+  secondary folder is reused or deleted instead of being duplicated. Duplicate
+  session claim repair resolves each Workspace's folder from the v3 environment
+  when choosing the winning claim.
+- Session-to-remote-workspace resolution now prefers DSH's workspace membership
+  (`entity.sessionIds`) and falls back to the Session header `cwd`, so Sessions
+  keep resolving after a Workspace's folders change. Shared by routes, the
+  `remote_workspace` tool, the system prompt section, conversation mirroring and
+  connection-loss session interruption.
+- Resolve the local sessions root through the Host `dshHomePath('sessions')`
+  service (with the previous `DSH_HOME`/`~/.dsh` fallback), so a configured DSH
+  home is honoured for session import and duplicate repair.
+- Client compatibility: inject the new `@deepseek-ai/dsh-client-input-trigger`
+  package (0.4 moved the `inputTriggers` service there; the UI menu package no
+  longer provides it). The new `workspace.dialogs.directoryFlow` hole used by the
+  Edit workspace dialog's **Add folder** is intentionally left to DSH's shipped
+  local picker, because that owner appends a local folder to an existing
+  environment rather than creating a Workspace. The three Add-workspace picker
+  holes keep shadowing the shipped picker at priority -100.
+- Local tool guard: deny the 0.4 default `read_image` tool plus
+  `str_replace_editor`, `terminal_*` and local document tools in remote Sessions
+  (the previous list only covered read/write/edit/apply_patch/glob/grep/bash/pwsh),
+  and give the denial a complete `ToolErrorInfo` (`name` + `code`).
+- Remote session import skips logs that are not in the supported local v4 format
+  (for example legacy v3 logs or v4 headers missing `isSeeded`) instead of
+  writing them under a `session.v4` filename where DSH would reject them; new
+  mirror frames use checksummed Zstandard frames like the shipped JSONL backend.
+- Tests: workspace v3 deletion/repair, multi-folder entity reuse/removal,
+  membership-first session resolution, the 0.4 tool guard, `dshHomePath` session
+  root, unsupported-format import skipping, and the 0.4 client/input-trigger
+  wiring (174 tests total).
+
 ## 1.2.1
 
 - Fix the state left behind by DSH's own sidebar **Delete workspace** action.

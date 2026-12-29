@@ -25,10 +25,12 @@ function readJson(file) {
 const pkg = readJson('package.json')
 if (pkg !== undefined) {
   if (pkg.name !== 'dsh-remote-dialog') fail('package name must be dsh-remote-dialog')
-  if (pkg.version !== '1.2.1') fail('package version must be 1.2.1')
+  if (pkg.version !== '1.3.0') fail('package version must be 1.3.0')
   if (pkg.author?.name !== 'Zmang-Tech') fail('package author must be Zmang-Tech')
+  if (pkg.engines?.dsh !== '^0.4.0-rc.1') fail('engines.dsh must declare DSH ^0.4.0-rc.1 compatibility')
   if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml') fail('bundle patch is missing')
   if (pkg.dsh?.client?.platform !== 'web') fail('client platform must be web')
+  if (!pkg.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-input-trigger')) fail('client inject must include @deepseek-ai/dsh-client-input-trigger')
   if (!pkg.dependencies?.ssh2) fail('ssh2 dependency is missing')
 }
 

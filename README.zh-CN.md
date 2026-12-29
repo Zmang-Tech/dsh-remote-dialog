@@ -42,7 +42,8 @@ Markdown 文档生成。
   `write`、`edit`、`list`、`glob`、`grep`、`mkdir`、`remove`、`move`、`stat`、`sync`、
   `status` 等操作。相对路径基于远程工作区根目录解析。
 - **正确的工具路由**：远程会话中，本地的 `read`、`write`、`edit`、`apply_patch`、
-  `glob`、`grep`、`bash`、`pwsh` 工具会被明确拒绝并提示改用 `remote_workspace`，
+  `glob`、`grep`、`read_image`、`bash`、`pwsh`、本地编辑器（`str_replace_editor`）、
+  `terminal_*` 和文档相关工具都会被明确拒绝并提示改用 `remote_workspace`，
   避免 Agent 误操作本地占位目录。
 - **远程 `@` 引用**：输入框的 `@` 菜单会列出当前远程工作区的文件和目录，交互与本地一致：
   行名显示条目名、说明显示其父目录；目录行可用 Tab 或行末箭头继续下钻（带面包屑导航），
@@ -60,6 +61,11 @@ Markdown 文档生成。
   工作区。DSH 会保留会话文件并把它们放到 **未分组**；在已保存列表中点击 **使用** 会重新注册
   占位目录，并把本地会话重新挂回该工作区（这一步不需要 SSH）。插件对话框里的 **移除** 会连同
   保存连接一起删除，但同样保留会话文件（DSH 也显示为“未分组”）。
+- **DSH 0.4 工作区环境**：适配版本 3 的工作区存储域。插件按工作区环境中的任意文件夹
+  匹配本地占位目录，并优先通过 DSH 的工作区成员关系（`sessionIds`）解析会话，再回退到
+  会话的 `cwd`。因此在 DSH 的“编辑工作区”中调整文件夹或主文件夹后，仍会复用同一个工作区
+  注册和远程映射。编辑工作区对话框中的 **添加文件夹** 仍使用 DSH 自带的本地目录选择器；
+  远程目录通过本插件的 **添加工作区** 流程接入。
 - **断线保护与重连**：远程 SSH 连接在执行中意外断开时，插件会立刻中断当前会话
   （含子代理），并在对话界面自动重试最多 10 秒；仍失败时显示“远程连接已断开，请重新链接”
   横幅和 **重新链接** 按钮，由用户手动重连。横幅还会显示最近一次连接错误；认证失败或
@@ -79,7 +85,7 @@ Markdown 文档生成。
 
 ## 环境要求
 
-- DSH `0.3.0-rc.1` 或兼容的 `0.3.x` 版本。
+- DSH `0.4.0-rc.1` 或兼容的 `0.4.x` 版本。
 - Host 运行时需要 Node.js 24 或更高版本（DSH Desktop 运行时已内置）。
 - 运行 DSH 的机器上有 OpenSSH 的 `ssh-keygen`（插件使用 `ssh-keygen` 生成密钥；
   SSH 连接本身通过 `ssh2` 完成，不依赖本地 `ssh` 命令）。
@@ -225,7 +231,7 @@ npm install
 npm install
 npm test          # node:test 单元测试
 npm run check     # 语法、清单、语言文件、打包检查
-npm run build:zip # 生成 dist/dsh-remote-dialog-v1.2.1.zip
+npm run build:zip # 生成 dist/dsh-remote-dialog-v1.3.0.zip
 ```
 
 本包是 DSH bundle：`cordis.patch.yml` 插入 Host 行，`package.json` 的 `dsh.client`

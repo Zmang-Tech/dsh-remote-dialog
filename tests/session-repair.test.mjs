@@ -234,7 +234,27 @@ test('importAll continues past an unreachable workspace', async t => {
   assert.equal(results[1].imported, 1)
 })
 
-test('scanSessionHealth and repairSessionConflicts quarantine the extra copy and fix claims', async t => {
+function v3WorkspaceFile({ workspaces, environments, order }) {
+  return JSON.stringify({
+    unit: { name: 'workspace', version: 3 },
+    global: {
+      initialized: true,
+      workspaceIds: order ?? Object.keys(workspaces),
+      archivedSessionIds: [],
+      pinnedSessionIds: [],
+    },
+    tables: { workspaces, environments },
+  }, null, 2)
+}
+
+async function writeArtifact(sessionsRoot, workspacePath) {
+  const dir = path.join(sessionsRoot, projectKey(workspacePath), encodeSegment(SESSION_ID))
+  await fs.mkdir(dir, { recursive: true })
+  await fs.writeFile(path.join(dir, 'session.v4.jsonl.zstd'), remoteLog())
+  return dir
+}
+
+test('scanSessionHealth and repairSessionConflicts quarantine the extra copy and fix claims (v3)', async t => {
   const { root, dataDir, sessionsRoot } = await makeHome(t)
   const keepPath = path.join(root, 'placeholder-new')
   const dropPath = path.join(root, 'placeholder-old')
@@ -248,22 +268,27 @@ test('scanSessionHealth and repairSessionConflicts quarantine the extra copy and
 
   const workspaceFile = path.join(root, 'storages', 'workspace.json')
   await fs.mkdir(path.dirname(workspaceFile), { recursive: true })
-  await fs.writeFile(workspaceFile, JSON.stringify({
-    unit: { name: 'workspace', version: 2 },
-    global: { workspaceIds: ['ws-old', 'ws-new'] },
-    tables: {
-      workspaces: {
-        'ws-old': { path: dropPath, title: 'old', sessionIds: [SESSION_ID], createdAt: 'x', updatedAt: 'x' },
-        'ws-new': { path: keepPath, title: 'new', sessionIds: [SESSION_ID], createdAt: 'x', updatedAt: 'y' },
-      },
+  await fs.writeFile(workspaceFile, v3WorkspaceFile({
+    order: ['ws-old', 'ws-new'],
+    workspaces: {
+      'ws-old': { defaultEnvironmentId: 'env-old', title: 'old', sessionIds: [SESSION_ID], createdAt: 'x', updatedAt: 'x' },
+      'ws-new': { defaultEnvironmentId: 'env-new', title: 'new', sessionIds: [SESSION_ID], createdAt: 'x', updatedAt: 'y' },
     },
-  }, null, 2))
+    environments: {
+      'env-old': { resources: [{ kind: 'dir', path: dropPath }], createdAt: 'x', updatedAt: 'x' },
+      'env-new': { resources: [{ kind: 'dir', path: keepPath }], createdAt: 'x', updatedAt: 'y' },
+    },
+  }))
 
   const before = await scanSessionHealth({ sessionsRoot, workspaceFile })
   assert.equal(before.healthy, false)
   assert.equal(before.duplicateSessions.length, 1)
   assert.equal(before.duplicateSessions[0].sessionId, SESSION_ID)
   assert.equal(before.duplicateClaims.length, 1)
+  assert.deepEqual(before.duplicateClaims[0].workspaces, [
+    { workspaceId: 'ws-old', path: dropPath },
+    { workspaceId: 'ws-new', path: keepPath },
+  ])
 
   const quarantineRoot = path.join(dataDir, 'quarantine')
   const result = await repairSessionConflicts({
@@ -284,6 +309,7 @@ test('scanSessionHealth and repairSessionConflicts quarantine the extra copy and
   const doc = JSON.parse(await fs.readFile(workspaceFile, 'utf8'))
   assert.deepEqual(doc.tables.workspaces['ws-new'].sessionIds, [SESSION_ID])
   assert.deepEqual(doc.tables.workspaces['ws-old'].sessionIds, [])
+  assert.deepEqual(Object.keys(doc.tables.environments).sort(), ['env-new', 'env-old'])
 
   const after = await scanSessionHealth({ sessionsRoot, workspaceFile })
   assert.equal(after.healthy, true)
@@ -298,25 +324,95 @@ test('scanSessionHealth and repairSessionConflicts quarantine the extra copy and
   assert.equal(again.moved.length, 0)
 })
 
-test('repair keeps the artifact its only claiming workspace points at', async t => {
+test('a v3 fixture picks the artifact its environment claims over a preferred unclaimed project and removes the right claim', async t => {
+  const { root, dataDir, sessionsRoot } = await makeHome(t)
+  const keepPath = path.join(root, 'placeholder-claimed')
+  const dropPath = path.join(root, 'placeholder-other-claim')
+  const preferredPath = path.join(root, 'placeholder-unclaimed')
+  const keptDir = await writeArtifact(sessionsRoot, keepPath)
+  const droppedDir = await writeArtifact(sessionsRoot, dropPath)
+  const preferredDir = await writeArtifact(sessionsRoot, preferredPath)
+
+  const workspaceFile = path.join(root, 'storages', 'workspace.json')
+  await fs.mkdir(path.dirname(workspaceFile), { recursive: true })
+  await fs.writeFile(workspaceFile, v3WorkspaceFile({
+    order: ['ws-drop', 'ws-keep', 'ws-unclaimed'],
+    workspaces: {
+      'ws-drop': { defaultEnvironmentId: 'env-drop', title: 'drop', sessionIds: [SESSION_ID], createdAt: 'x', updatedAt: 'x' },
+      'ws-keep': { defaultEnvironmentId: 'env-keep', title: 'keep', sessionIds: [SESSION_ID], createdAt: 'x', updatedAt: 'x' },
+      'ws-unclaimed': { defaultEnvironmentId: 'env-unclaimed', title: 'unclaimed', sessionIds: [], createdAt: 'x', updatedAt: 'x' },
+    },
+    environments: {
+      'env-drop': { resources: [{ kind: 'dir', path: dropPath }], createdAt: 'x', updatedAt: 'x' },
+      'env-keep': {
+        resources: [{ kind: 'dir', path: keepPath }, { kind: 'dir', path: path.join(root, 'extra-folder') }],
+        createdAt: 'x',
+        updatedAt: 'x',
+      },
+      'env-unclaimed': { resources: [{ kind: 'dir', path: preferredPath }], createdAt: 'x', updatedAt: 'x' },
+    },
+  }))
+
+  const health = await scanSessionHealth({ sessionsRoot, workspaceFile })
+  assert.equal(health.duplicateClaims.length, 1)
+  assert.deepEqual(health.duplicateClaims[0].workspaces, [
+    { workspaceId: 'ws-drop', path: dropPath },
+    { workspaceId: 'ws-keep', path: keepPath },
+  ])
+
+  const result = await repairSessionConflicts({
+    sessionsRoot,
+    workspaceFile,
+    quarantineRoot: path.join(dataDir, 'quarantine'),
+    preferredProjects: [
+      projectOfWorkspacePath(preferredPath),
+      projectOfWorkspacePath(keepPath),
+      projectOfWorkspacePath(dropPath),
+    ],
+  })
+  assert.equal(result.repaired, true)
+  assert.equal(result.kept.length, 1)
+  assert.equal(result.kept[0].project, projectOfWorkspacePath(keepPath))
+  assert.equal(result.kept[0].directory, keptDir)
+  assert.deepEqual(result.moved.map(item => item.from).sort(), [preferredDir, droppedDir].sort())
+  assert.equal(result.claimsRepaired, 1)
+  const doc = JSON.parse(await fs.readFile(workspaceFile, 'utf8'))
+  assert.deepEqual(doc.tables.workspaces['ws-keep'].sessionIds, [SESSION_ID])
+  assert.deepEqual(doc.tables.workspaces['ws-drop'].sessionIds, [])
+  assert.deepEqual(doc.tables.workspaces['ws-unclaimed'].sessionIds, [])
+})
+
+test('legacy v2 workspace records still resolve claims through record.path', async t => {
   const { root, dataDir, sessionsRoot } = await makeHome(t)
   const oldPath = path.join(root, 'placeholder-old')
   const newPath = path.join(root, 'placeholder-new')
-  for (const target of [oldPath, newPath]) {
-    const dir = path.join(sessionsRoot, projectKey(target), encodeSegment(SESSION_ID))
-    await fs.mkdir(dir, { recursive: true })
-    await fs.writeFile(path.join(dir, 'session.v4.jsonl.zstd'), remoteLog())
-  }
+  const oldDir = await writeArtifact(sessionsRoot, oldPath)
+  const newDir = await writeArtifact(sessionsRoot, newPath)
   const workspaceFile = path.join(root, 'storages', 'workspace.json')
   await fs.mkdir(path.dirname(workspaceFile), { recursive: true })
   await fs.writeFile(workspaceFile, JSON.stringify({
-    tables: { workspaces: { 'ws-old': { path: oldPath, title: 'old', sessionIds: [SESSION_ID] } } },
+    unit: { name: 'workspace', version: 2 },
+    global: { workspaceIds: ['ws-old'] },
+    tables: {
+      workspaces: {
+        'ws-old': { path: oldPath, title: 'old', sessionIds: [SESSION_ID], createdAt: 'x', updatedAt: 'x' },
+      },
+    },
   }))
+
+  const health = await scanSessionHealth({ sessionsRoot, workspaceFile })
+  assert.equal(health.duplicateSessions.length, 1)
+  assert.deepEqual(health.duplicateClaims, [])
+
   const result = await repairSessionConflicts({
-    sessionsRoot, workspaceFile, quarantineRoot: path.join(dataDir, 'quarantine'),
+    sessionsRoot,
+    workspaceFile,
+    quarantineRoot: path.join(dataDir, 'quarantine'),
     preferredProjects: [projectOfWorkspacePath(newPath), projectOfWorkspacePath(oldPath)],
   })
   assert.equal(result.kept[0].project, projectOfWorkspacePath(oldPath))
+  assert.equal(result.kept[0].directory, oldDir)
+  assert.equal(result.moved.length, 1)
+  assert.equal(result.moved[0].from, newDir)
   assert.equal(result.claimsRepaired, 0)
-  assert.equal(await fs.readdir(path.join(sessionsRoot, projectKey(oldPath))).then(x => x.length), 1)
 })

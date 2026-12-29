@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { RemoteWorkspaceStore, displayTitle, samePath } from '../lib/store.js'
+import { RemoteWorkspaceStore, displayTitle, resolveSessionsRoot, samePath } from '../lib/store.js'
 
 test('store persists, resolves and removes workspace records', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-rw-store-'))
@@ -45,6 +45,23 @@ test('store persists, resolves and removes workspace records', async () => {
   assert.equal(await reloaded.remove(first.id), true)
   assert.equal(reloaded.list().length, 0)
   await fs.rm(root, { recursive: true, force: true })
+})
+
+test('resolveSessionsRoot prefers an explicit root, then dshHomePath, then DSH_HOME', () => {
+  const home = path.join(os.tmpdir(), 'dsh-rw-home')
+  const dshHomePath = (...segments) => path.join(home, ...segments)
+  const ctx = { get: name => (name === 'dshHomePath' ? dshHomePath : undefined) }
+  assert.equal(resolveSessionsRoot({}, ctx), path.join(home, 'sessions'))
+  assert.equal(resolveSessionsRoot({ sessionsRoot: path.join(home, 'explicit') }, ctx), path.join(home, 'explicit'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = path.join(home, 'env-home')
+  try {
+    assert.equal(resolveSessionsRoot({}, { get: () => undefined }), path.join(home, 'env-home', 'sessions'))
+    assert.equal(resolveSessionsRoot({}), path.join(home, 'env-home', 'sessions'))
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+  }
 })
 
 test('store generates an Ed25519 key once and reuses it', async () => {

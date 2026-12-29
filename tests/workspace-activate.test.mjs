@@ -38,21 +38,43 @@ async function makeHarness(t) {
   const attachments = []
   const created = []
   const entities = new Map()
+  const environments = new Map()
+  let entitySeq = 0
+  const newEntity = (localPath, title, sessionIds = []) => {
+    entitySeq += 1
+    const entity = {
+      id: `ws-${entitySeq}`, title, sessionIds: [...sessionIds],
+      defaultEnvironmentId: `env-${entitySeq}`,
+      setTitle: async value => { entity.title = value },
+      attachSession: async id => { attachments.push(id); if (!entity.sessionIds.includes(id)) entity.sessionIds.push(id) },
+    }
+    environments.set(entity.defaultEnvironmentId, { resources: [{ kind: 'dir', path: localPath }] })
+    return entity
+  }
   const registry = {
     entities,
-    async resolveByPath(localPath) { return entities.get(localPath) },
+    environments,
+    async resolveByPath(localPath) {
+      // DSH 0.4 only matches the main directory of an environment.
+      for (const entity of entities.values()) {
+        const main = environments.get(entity.defaultEnvironmentId)?.resources?.[0]?.path
+        if (main === localPath) return entity
+      }
+      return undefined
+    },
     async create(localPath, title) {
       created.push({ localPath, title })
-      const entity = {
-        id: `ws-${created.length}`, path: localPath, title, sessionIds: [],
-        setTitle: async value => { entity.title = value },
-        attachSession: async id => { attachments.push(id); if (!entity.sessionIds.includes(id)) entity.sessionIds.push(id) },
-      }
+      const entity = newEntity(localPath, title)
       entities.set(localPath, entity)
       return entity
     },
     list: () => [...entities.values()],
-    async delete(id) { return true },
+    async delete(id) {
+      for (const [key, entity] of [...entities.entries()]) {
+        if (entity.id === id) entities.delete(key)
+      }
+      return true
+    },
   }
   const routes = new Map()
   const sshCalls = []
@@ -69,7 +91,15 @@ async function makeHarness(t) {
   const handlers = createHandlers({ ctx, store, ssh, mirror: {}, monitor, logger: { warn() {} } })
   handlers.register()
   return {
-    root, dataDir, sessionsRoot, store, workspace, attachments, created, entities, registry, routes, handlers, sshCalls,
+    root, dataDir, sessionsRoot, store, workspace, attachments, created, entities, environments, registry, routes, handlers, sshCalls,
+    addEntity({ mainDirectory, extraDirectories = [], title = 'multi', sessionIds = [] }) {
+      const entity = newEntity(mainDirectory, title, sessionIds)
+      environments.get(entity.defaultEnvironmentId).resources.push(
+        ...extraDirectories.map(directory => ({ kind: 'dir', path: directory })),
+      )
+      entities.set(mainDirectory, entity)
+      return entity
+    },
     async activate(id) {
       const raw = JSON.stringify({ workspaceId: id })
       const response = await handlers.activate({
@@ -120,4 +150,21 @@ test('activate also reattaches Sessions for a normal saved workspace whose group
   assert.equal(body.value.workspace.detached, false)
   assert.deepEqual(h.attachments, [SESSION_ID])
   assert.equal(h.created.length, 1)
+})
+
+test('activate reuses a multi-folder workspace entity when the placeholder is a secondary folder', async t => {
+  const h = await makeHarness(t)
+  const mainPath = path.join(h.root, 'local-project')
+  await fs.mkdir(mainPath, { recursive: true })
+  const existing = h.addEntity({
+    mainDirectory: mainPath,
+    extraDirectories: [h.workspace.localPath],
+    title: h.workspace.title,
+  })
+
+  const { status, body } = await h.activate(h.workspace.id)
+  assert.equal(status, 200)
+  assert.equal(body.value.entityId, existing.id)
+  assert.equal(h.created.length, 0, 'the existing multi-folder registration is reused')
+  assert.deepEqual(h.attachments, [SESSION_ID], 'Sessions are reattached to the reused entity')
 })

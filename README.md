@@ -51,7 +51,8 @@ enable switch. The detail page is generated from the package documentation.
   `move`, `stat`, `sync`, and `status` actions. Relative paths resolve against the
   remote workspace root.
 - **Correct tool routing**: in a remote Session the local `read`, `write`, `edit`,
-  `apply_patch`, `glob`, `grep`, `bash`, and `pwsh` tools are denied with a clear
+  `apply_patch`, `glob`, `grep`, `read_image`, `bash`, `pwsh`, local editor
+  (`str_replace_editor`), `terminal_*`, and document tools are denied with a clear
   message, so the agent cannot silently operate on the local placeholder path.
 - **Remote `@` mentions**: the composer `@` menu lists files and folders from the
   current remote workspace with the same interaction as local mentions: rows show
@@ -77,6 +78,14 @@ enable switch. The detail page is generated from the package documentation.
   local Sessions without waiting for SSH. The plugin's own **Remove** action
   deletes the saved connection too, while also keeping the Session logs (DSH
   shows them under Ungrouped as well).
+- **DSH 0.4 workspace environments**: the plugin works with the version 3
+  workspace domain. A saved placeholder is matched against any folder in the
+  Workspace's environment, and Session resolution prefers DSH's workspace
+  membership (`sessionIds`) before falling back to the Session `cwd`. Editing a
+  Workspace's folders or main folder in DSH's Edit workspace dialog therefore
+  keeps the same Workspace registration and remote mapping. The Edit workspace
+  dialog's **Add folder** action continues to use the shipped local picker;
+  remote directories are attached through this plugin's **Add workspace** flow.
 - **Connection-loss recovery**: if the SSH transport drops while a Session is
   running, the plugin immediately interrupts the active Session (including
   subagents), retries the connection for up to 10 seconds, and otherwise shows a
@@ -105,7 +114,7 @@ enable switch. The detail page is generated from the package documentation.
 
 ## Requirements
 
-- DSH `0.3.0-rc.1` or a compatible `0.3.x` release.
+- DSH `0.4.0-rc.1` or a compatible `0.4.x` release.
 - Node.js 24 or newer for the Host runtime (the DSH desktop runtime already
   provides this).
 - Local OpenSSH tools, especially `ssh-keygen`, on the machine running DSH.
@@ -290,7 +299,7 @@ The plugin currently has no user-editable Host config. Runtime defaults:
 npm install
 npm test          # node:test unit tests
 npm run check     # syntax, manifest, locale, and package checks
-npm run build:zip # dist/dsh-remote-dialog-v1.2.1.zip
+npm run build:zip # dist/dsh-remote-dialog-v1.3.0.zip
 ```
 
 The package is a DSH bundle: `cordis.patch.yml` inserts the Host row, and

@@ -10,7 +10,7 @@ import { ConnectionSupervisor } from './lib/connection-supervisor.js'
 import { SessionMirror } from './lib/remote-sessions.js'
 import { createHandlers } from './lib/routes.js'
 import { createRemoteWorkspaceTool } from './lib/tools.js'
-import { ensureAllWorkspaceEntities, workspaceForSession } from './lib/registry.js'
+import { ensureAllWorkspaceEntities, findRemoteWorkspaceForSession, workspaceForSession } from './lib/registry.js'
 import { projectOfWorkspacePath, repairSessionConflicts, scanSessionHealth } from './lib/session-repair.js'
 import { createWorkspaceDeletionTracker } from './lib/workspace-deletion.js'
 
@@ -21,7 +21,15 @@ export const name = 'remote-dialog'
 export const inject = ['connection']
 
 /** Local tools that operate on the DSH host and are therefore unavailable in a remote Session. */
-const LOCAL_ONLY_TOOLS = new Set(['read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'bash', 'pwsh'])
+const LOCAL_ONLY_TOOLS = new Set([
+  'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'bash', 'pwsh',
+  'read_image', 'str_replace_editor', 'document_render', 'document_convert', 'document_recalculate',
+])
+
+/** Whether a tool always runs on the DSH host rather than the remote machine. */
+function isLocalOnlyTool(name) {
+  return typeof name === 'string' && (LOCAL_ONLY_TOOLS.has(name) || name.startsWith('terminal_'))
+}
 
 /** Build the per-session remote workspace instructions. */
 function instructionsFor(record) {
@@ -35,7 +43,7 @@ function instructionsFor(record) {
     '',
     'Use the `remote_workspace` tool for all project work: `exec` for shell commands (build, test, git, package managers), `read`/`write`/`edit` for files, `list`/`glob`/`grep` for discovery, and `sync` to mirror the current conversation to the remote `.dsh` folder. Relative paths resolve against the remote working directory.',
     '',
-    'The standard `read`, `write`, `edit`, `apply_patch`, `glob`, `grep`, `bash`, and `pwsh` tools are disabled in this Session because they run on the DSH host, not on the remote machine.',
+    'The standard `read`, `write`, `edit`, `apply_patch`, `glob`, `grep`, `read_image`, `bash`, `pwsh`, local editor, terminal, and document tools are disabled in this Session because they run on the DSH host, not on the remote machine.',
     '',
     `Conversation logs are mirrored to \`${record.remotePath.replace(/\/+$/u, '')}/.dsh/sessions\` in addition to the local session store.`,
   ].join('\n')
@@ -59,7 +67,7 @@ function makeLogger(ctx) {
 export async function apply(ctx) {
   const logger = makeLogger(ctx)
   const dataDir = resolveDataDir(ctx)
-  const sessionsRoot = resolveSessionsRoot()
+  const sessionsRoot = resolveSessionsRoot({}, ctx)
   const store = new RemoteWorkspaceStore({ dataDir, sessionsRoot, logger })
   await store.load()
   logger.info(`[remote-dialog] data directory: ${dataDir}`)
@@ -90,7 +98,7 @@ export async function apply(ctx) {
   // without calling this plugin. Track the Workspace entity id -> path so the
   // matching saved connection becomes `detached` (keeping its sessions under
   // DSH's ungrouped bucket) instead of being recreated at the next startup.
-  const deletionTracker = createWorkspaceDeletionTracker({ store, monitor, ssh, mirror, logger })
+  const deletionTracker = createWorkspaceDeletionTracker({ ctx, store, monitor, ssh, mirror, logger })
   ctx.inject(['workspaceRegistry'], child => {
     try {
       deletionTracker.remember(child.workspaceRegistry.list())
@@ -131,7 +139,7 @@ export async function apply(ctx) {
       text: assembly => {
         const session = assembly.session
         if (session === undefined) return ''
-        const record = store.findByLocalPath(session.header?.cwd)
+        const record = findRemoteWorkspaceForSession(ctx, store, session)
         return record === undefined ? '' : instructionsFor(record)
       },
     })
@@ -142,7 +150,7 @@ export async function apply(ctx) {
   ctx.inject(['tools'], child => {
     const dispose = child.tools.guard(execution => {
       if (execution.agent === undefined) return undefined
-      if (!LOCAL_ONLY_TOOLS.has(execution.name)) return undefined
+      if (!isLocalOnlyTool(execution.name)) return undefined
       const record = workspaceForSession(ctx, store, execution.agent.id)
       if (record === undefined) return undefined
       return {
@@ -150,7 +158,7 @@ export async function apply(ctx) {
           `The "${execution.name}" tool runs on the DSH host, but this Session is attached to the remote workspace `
           + `"${record.title || displayTitle(record)}" (${record.username}@${record.host}). Use the \`remote_workspace\` tool instead: `
           + 'action=exec for commands, action=read/write/edit for files, action=list/glob/grep for discovery.',
-        info: { code: 'REMOTE_WORKSPACE_LOCAL_TOOL_DISABLED' },
+        info: { name: 'RemoteWorkspaceLocalToolDisabledError', code: 'REMOTE_WORKSPACE_LOCAL_TOOL_DISABLED' },
       }
     })
     child.effect(() => dispose, 'remote-dialog: local tool guard')
@@ -181,7 +189,7 @@ export async function apply(ctx) {
   ctx.on('session/event', (session, event) => {
     if (event?.type !== 'turn/end') return
     try {
-      const record = store.findByLocalPath(session.header?.cwd)
+      const record = findRemoteWorkspaceForSession(ctx, store, session)
       if (record === undefined) return
       scheduleSync(session.id, record)
     } catch (error) {
@@ -196,7 +204,7 @@ export async function apply(ctx) {
   // immediately instead.
   ctx.on('session/flush', session => {
     try {
-      const record = store.findByLocalPath(session.header?.cwd)
+      const record = findRemoteWorkspaceForSession(ctx, store, session)
       if (record !== undefined) scheduleSync(session.id, record, 0)
     } catch (error) {
       logger.warn?.(`[remote-dialog] cannot schedule flush sync: ${messageOf(error)}`)

@@ -5,6 +5,10 @@
  * undefined while workspaceController is not ACTIVE) and retry transient
  * gateway failures with a bounded exponential backoff instead of falling
  * through to the shipped one-shot create call and its red folder-error modal.
+ *
+ * DSH 0.4.0-rc.1 keeps the same IWorkspaces.create({ path }) contract and
+ * WorkspaceCreateError message shape ("workspace create failed: <code>: ...")
+ * that these retries classify.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,6 +16,9 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const SOURCE = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+
+/** Convert a VM-realm value to a plain value so strict deep equality checks structure, not realm prototypes. */
+const plain = value => JSON.parse(JSON.stringify(value))
 
 function loadTesting() {
   let definition
@@ -46,9 +53,12 @@ const fast = { retryDelay: () => 2, sleep: ms => new Promise(resolve => setTimeo
 test('transient gateway codes are classified and business errors are not', () => {
   for (const message of [
     'workspace create failed: gateway/service-unavailable: workspace/create: active Service "workspaceController" is unavailable',
-    'gateway/peer-disposed: peer is gone',
-    'gateway/invocation-unavailable: no active Remote method exports this endpoint',
-    'gateway/definition-unavailable: strict definition was withdrawn',
+    'workspace create failed: gateway/peer-disposed: the calling Peer has been disposed',
+    'workspace create failed: gateway/invocation-unavailable: no active Remote method exports this endpoint',
+    'workspace create failed: gateway/definition-unavailable: strict definition was withdrawn',
+    'workspace create failed: gateway/method-unavailable: no active Remote method exports this endpoint',
+    'workspace create failed: gateway/context-unavailable: calling context is unavailable',
+    'workspace create failed: gateway/lookup-unavailable: lookup is unavailable',
     'Remote method workspace/create is no longer mounted',
     'Failed to fetch',
     'HTTP 502',
@@ -57,6 +67,7 @@ test('transient gateway codes are classified and business errors are not', () =>
   }
   for (const message of [
     'workspace create failed: workspace/invalid-path: cannot create a Workspace at "C:/x"',
+    'workspace create failed: workspace/not-found: workspace is gone',
     'path is not a directory',
     'ENOENT: no such file or directory',
   ]) {
@@ -68,7 +79,7 @@ test('retryDelay backs off exponentially and caps at four seconds', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(retryDelay), [250, 500, 1000, 2000, 4000, 4000, 4000])
 })
 
-test('registerWorkspacePath waits for the workspace service to appear, then creates', async () => {
+test('registerWorkspacePath waits for the workspace service to appear, then creates with { path }', async () => {
   let polls = 0
   let service
   const calls = []
@@ -85,6 +96,8 @@ test('registerWorkspacePath waits for the workspace service to appear, then crea
   }, 20)
   assert.equal(await pending, true)
   assert.equal(calls.length, 1)
+  // DSH 0.4 IWorkspaces.create still takes exactly { path }.
+  assert.deepEqual(Object.keys(calls[0]), ['path'])
   assert.equal(calls[0].path, '/tmp/remote-placeholder')
   assert.ok(polls >= 2, 'the undefined service state is retried, not skipped')
 })
@@ -102,6 +115,25 @@ test('registerWorkspacePath retries transient gateway failures until create succ
   }
   assert.equal(await registerWorkspacePath({ get: () => service }, '/tmp/p', { deadlineMs: 1000, ...fast }), true)
   assert.equal(attempts, 3)
+})
+
+test('registerWorkspacePath retries the 0.4 WorkspaceCreateError gateway shape', async () => {
+  let attempts = 0
+  const service = {
+    async create(input) {
+      attempts += 1
+      assert.deepEqual(plain(input), { path: '/tmp/p' })
+      if (attempts < 2) {
+        const error = new Error('workspace create failed: gateway/service-unavailable: workspace/create: active Service "workspaceController" is unavailable')
+        error.name = 'WorkspaceCreateError'
+        error.rpcError = { code: 'gateway/service-unavailable', message: 'workspace/create: active Service "workspaceController" is unavailable' }
+        throw error
+      }
+      return { workspaceId: 'ws-1' }
+    },
+  }
+  assert.equal(await registerWorkspacePath({ get: () => service }, '/tmp/p', { deadlineMs: 1000, ...fast }), true)
+  assert.equal(attempts, 2)
 })
 
 test('registerWorkspacePath throws a non-transient failure immediately', async () => {

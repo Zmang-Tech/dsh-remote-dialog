@@ -24,7 +24,7 @@ async function waitFor(predicate, timeoutMs = 3000) {
   throw new Error('timed out waiting for condition')
 }
 
-function harness({ ensureImpl, autoWindowMs = 150, attemptTimeoutMs = 40, retryDelayMs = 10 } = {}) {
+function harness({ ensureImpl, autoWindowMs = 150, attemptTimeoutMs = 40, retryDelayMs = 10, services = {} } = {}) {
   const calls = { ensures: [], disconnects: [] }
   const ssh = {
     disposed: false,
@@ -48,7 +48,7 @@ function harness({ ensureImpl, autoWindowMs = 150, attemptTimeoutMs = 40, retryD
     const agent = {
       id,
       status,
-      session: { header: { cwd, delegationDepth: depth } },
+      session: { id, header: { cwd, delegationDepth: depth } },
       cancel(cause, options) {
         if (cancelError) throw cancelError
         cancelCalls.push({ id, cause, options })
@@ -58,7 +58,7 @@ function harness({ ensureImpl, autoWindowMs = 150, attemptTimeoutMs = 40, retryD
     agents.push(agent)
     return agent
   }
-  const ctx = { get: name => (name === 'agents' ? { list: () => agents } : undefined) }
+  const ctx = { get: name => (Object.hasOwn(services, name) ? services[name] : (name === 'agents' ? { list: () => agents } : undefined)) }
   const logs = []
   const logger = {
     info: line => logs.push(line),
@@ -310,4 +310,19 @@ test('a connection restored by another call is not torn down by the reconnect lo
   await sleep(200)
   assert.equal(harnessed.calls.ensures.length, 1, 'the loop must not disconnect or retry a healthy connection')
   assert.equal(harnessed.supervisor.stateOf(workspace.id).status, 'connected')
+})
+
+test('a lost connection interrupts a Session resolved through workspace membership when cwd is stale', async () => {
+  const registry = {
+    list: () => [{ id: 'ws-1', defaultEnvironmentId: 'env-1', sessionIds: ['member'] }],
+    environments: {
+      get: id => (id === 'env-1' ? { resources: [{ kind: 'dir', path: workspace.localPath }] } : undefined),
+    },
+  }
+  const harnessed = harness({ services: { workspaceRegistry: registry } })
+  harnessed.addAgent({ id: 'member', cwd: 'C:\\stale\\placeholder', depth: 0 })
+  harnessed.addAgent({ id: 'outsider', cwd: 'C:\\stale\\placeholder', depth: 0 })
+  harnessed.supervisor.connectionLost(workspace, loss())
+  assert.deepEqual(harnessed.cancelCalls.map(entry => entry.id), ['member'])
+  await waitFor(() => harnessed.supervisor.stateOf(workspace.id).status === 'connected')
 })

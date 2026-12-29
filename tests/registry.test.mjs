@@ -13,8 +13,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  ensureAllWorkspaceEntities, ensurePlaceholderPath, ensureWorkspaceEntity, isTransientWorkspaceError,
+  ensureAllWorkspaceEntities, ensurePlaceholderPath, ensureWorkspaceEntity, findRemoteWorkspaceForSession,
+  findWorkspaceEntityByDirectory, isTransientWorkspaceError, workspaceForSession,
 } from '../lib/registry.js'
+import { samePath } from '../lib/store.js'
 
 /** Build an isolated data directory. */
 function makeDataDir() {
@@ -195,4 +197,185 @@ test('ensurePlaceholderPath leaves a normal directory untouched', async t => {
 
   const resolved = await ensurePlaceholderPath(store, record)
   assert.equal(fs.realpathSync(record.localPath), resolved)
+})
+
+/** Modern DSH 0.4 workspace entity owning one environment. */
+function makeModernEntity({ id = 'ws-multi', title = 'multi', environmentId = 'env-multi', sessionIds = [] } = {}) {
+  return {
+    id,
+    title,
+    defaultEnvironmentId: environmentId,
+    sessionIds: [...sessionIds],
+    setTitleCalls: [],
+    async setTitle(value) {
+      this.title = value
+      this.setTitleCalls.push(value)
+    },
+  }
+}
+
+/** Registry stub exposing DSH 0.4 environments; resolveByPath matches main directories only. */
+function makeModernRegistry(entities = [], resourcesByEnvironment = {}) {
+  const environments = new Map(Object.entries(resourcesByEnvironment))
+  const calls = { resolve: [], list: 0 }
+  return {
+    calls,
+    environments: {
+      get: id => environments.get(id),
+      mainDirectory: id => environments.get(id)?.resources?.[0]?.path,
+    },
+    async resolveByPath(target) {
+      calls.resolve.push(target)
+      for (const entity of entities) {
+        const main = environments.get(entity.defaultEnvironmentId)?.resources?.[0]?.path
+        if (main !== undefined && samePath(main, target)) return entity
+      }
+      return undefined
+    },
+    list() {
+      calls.list += 1
+      return entities
+    },
+  }
+}
+
+test('findWorkspaceEntityByDirectory finds a multi-folder workspace through its environment', async () => {
+  const main = path.join(os.tmpdir(), 'dsh-rd-main-folder')
+  const secondary = path.join(os.tmpdir(), 'dsh-rd-secondary-folder')
+  const entity = makeModernEntity()
+  const registry = makeModernRegistry([entity], {
+    'env-multi': { resources: [{ kind: 'dir', path: main }, { kind: 'dir', path: secondary }] },
+  })
+
+  assert.equal(await findWorkspaceEntityByDirectory(registry, secondary), entity)
+  assert.equal(await findWorkspaceEntityByDirectory(registry, main), entity, 'the main folder still resolves')
+  assert.equal(await findWorkspaceEntityByDirectory(registry, path.join(os.tmpdir(), 'dsh-rd-unknown-folder')), undefined)
+  assert.equal(registry.calls.list, 2, 'resolveByPath hits skip the scan; misses scan the entity list')
+})
+
+test('findWorkspaceEntityByDirectory falls back to legacy entity.path and tolerates environment failures', async () => {
+  const record = makeRecord(path.join(os.tmpdir(), 'dsh-rd-legacy-root'))
+  const legacy = makeEntity(record)
+  const legacyRegistry = { async resolveByPath() { return undefined }, list: () => [legacy] }
+  assert.equal(await findWorkspaceEntityByDirectory(legacyRegistry, record.localPath), legacy)
+
+  const broken = { ...makeModernEntity({ environmentId: 'env-broken' }), path: record.localPath }
+  const brokenRegistry = {
+    async resolveByPath() { return undefined },
+    list: () => [broken],
+    environments: {
+      get() { throw new Error('environment table is unavailable') },
+      mainDirectory() { throw new Error('environment table is unavailable') },
+    },
+  }
+  assert.equal(await findWorkspaceEntityByDirectory(brokenRegistry, record.localPath), broken)
+
+  const bare = makeModernEntity({ environmentId: 'env-broken' })
+  const bareRegistry = { ...brokenRegistry, list: () => [bare] }
+  assert.equal(await findWorkspaceEntityByDirectory(bareRegistry, record.localPath), undefined)
+})
+
+test('ensureWorkspaceEntity reuses a multi-folder entity when the placeholder is a secondary folder', async t => {
+  const data = makeDataDir()
+  t.after(() => data.cleanup())
+  const record = makeRecord(data.root)
+  const main = path.join(data.root, 'local-project')
+  fs.mkdirSync(main, { recursive: true })
+  const existing = makeModernEntity({ title: 'old title' })
+  const registry = makeModernRegistry([existing], {
+    'env-multi': { resources: [{ kind: 'dir', path: main }, { kind: 'dir', path: record.localPath }] },
+  })
+  const creates = []
+  registry.create = async (target, title) => { creates.push({ target, title }); return existing }
+  const store = { localPathFor: id => path.join(data.root, 'workspaces', id) }
+  const ctx = makeCtx({ workspaceRegistry: registry })
+
+  const entity = await ensureWorkspaceEntity(ctx, store, record)
+  assert.equal(entity, existing, 'the existing multi-folder registration is reused')
+  assert.equal(creates.length, 0, 'no duplicate workspace is created for the secondary folder')
+  assert.deepEqual(existing.setTitleCalls, [record.title])
+})
+
+test('findRemoteWorkspaceForSession resolves by workspace membership when header.cwd differs or is stale', () => {
+  const remote = { id: 'rw-remote', localPath: '/placeholders/rw-remote' }
+  const other = { id: 'rw-other', localPath: '/placeholders/rw-other' }
+  const entity = makeModernEntity({ sessionIds: ['session-member', 'session-on-secondary'] })
+  const registry = makeModernRegistry([entity], {
+    'env-multi': {
+      resources: [
+        { kind: 'dir', path: remote.localPath },
+        { kind: 'dir', path: '/local/secondary-folder' },
+      ],
+    },
+  })
+  const sessions = new Map([
+    ['session-member', { id: 'session-member', header: { cwd: other.localPath } }],
+    ['session-on-secondary', { id: 'session-on-secondary', header: { cwd: '/stale/or/missing' } }],
+    ['session-other', { id: 'session-other', header: { cwd: other.localPath } }],
+  ])
+  const ctx = makeCtx({ sessions: { get: id => sessions.get(id) }, workspaceRegistry: registry })
+  const store = {
+    findByLocalPath: cwd => (cwd === remote.localPath ? remote : cwd === other.localPath ? other : undefined),
+  }
+
+  assert.equal(findRemoteWorkspaceForSession(ctx, store, 'session-member'), remote, 'membership wins over another mapped cwd')
+  assert.equal(findRemoteWorkspaceForSession(ctx, store, sessions.get('session-on-secondary')), remote, 'a stale cwd falls back to membership folders')
+  assert.equal(findRemoteWorkspaceForSession(ctx, store, 'session-other'), other, 'non-members still resolve through their cwd')
+  assert.equal(workspaceForSession(ctx, store, 'session-member'), remote, 'workspaceForSession keeps its signature and uses membership')
+})
+
+test('findRemoteWorkspaceForSession falls back to cwd when the workspace registry is absent', () => {
+  const remote = { id: 'rw-remote', localPath: '/placeholders/rw-remote' }
+  const session = { id: 'session-1', header: { cwd: remote.localPath } }
+  const ctx = makeCtx({ sessions: { get: id => (id === session.id ? session : undefined) } })
+  const store = { findByLocalPath: cwd => (cwd === remote.localPath ? remote : undefined) }
+
+  assert.equal(findRemoteWorkspaceForSession(ctx, store, session.id), remote)
+  assert.equal(findRemoteWorkspaceForSession(ctx, store, session), remote)
+  assert.equal(workspaceForSession(ctx, store, session.id), remote)
+})
+
+test('findRemoteWorkspaceForSession survives a throwing registry and a missing session', () => {
+  const remote = { id: 'rw-remote', localPath: '/placeholders/rw-remote' }
+  const session = { id: 'session-1', header: { cwd: remote.localPath } }
+  const store = { findByLocalPath: cwd => (cwd === remote.localPath ? remote : undefined) }
+  const throwing = makeCtx({
+    sessions: { get: () => session },
+    workspaceRegistry: { list() { throw new Error('workspace registry is not started yet') } },
+  })
+  assert.equal(findRemoteWorkspaceForSession(throwing, store, 'session-1'), remote, 'cwd mapping still answers when list() throws')
+
+  const noSession = makeCtx({ sessions: { get: () => undefined } })
+  assert.equal(findRemoteWorkspaceForSession(noSession, store, 'session-missing'), undefined)
+
+  const memberRemote = { id: 'rw-member', localPath: '/placeholders/rw-member' }
+  const memberStore = { findByLocalPath: cwd => (cwd === memberRemote.localPath ? memberRemote : undefined) }
+  const sessionsDown = {
+    get(name) {
+      if (name === 'sessions') throw new Error('session service unavailable')
+      if (name === 'workspaceRegistry') {
+        return makeModernRegistry([makeModernEntity({ sessionIds: ['session-x'] })], {
+          'env-multi': { resources: [{ kind: 'dir', path: memberRemote.localPath }] },
+        })
+      }
+      return undefined
+    },
+  }
+  assert.equal(
+    findRemoteWorkspaceForSession(sessionsDown, memberStore, 'session-x'),
+    memberRemote,
+    'membership still resolves by id when the session service throws',
+  )
+
+  const missingSession = makeCtx({
+    sessions: { get: () => undefined },
+    workspaceRegistry: makeModernRegistry([makeModernEntity({ sessionIds: ['session-y'] })], {
+      'env-multi': { resources: [{ kind: 'dir', path: memberRemote.localPath }] },
+    }),
+  })
+  assert.equal(
+    findRemoteWorkspaceForSession(missingSession, memberStore, 'session-y'),
+    memberRemote,
+    'membership resolves a Session id the live session service no longer lists',
+  )
 })
